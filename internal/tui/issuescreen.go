@@ -37,6 +37,14 @@ type issueBoardMsg struct {
 	err             error
 }
 
+type issuePageMsg struct {
+	seq, generation int
+	inProject       bool
+	view            int
+	page            gh.IssuePage
+	err             error
+}
+
 type issueDetailMsg struct {
 	seq, generation int
 	number          int
@@ -46,6 +54,7 @@ type issueDetailMsg struct {
 }
 
 func (issueBoardMsg) isIssueMessage()  {}
+func (issuePageMsg) isIssueMessage()   {}
 func (issueDetailMsg) isIssueMessage() {}
 
 type issueRow struct {
@@ -87,6 +96,7 @@ type issueScreen struct {
 	generation int
 	list       slot
 	detailSlot slot
+	pageSlot   slot
 	ctx        context.Context
 	cancel     context.CancelFunc
 
@@ -121,6 +131,7 @@ func (s *issueScreen) stopReads() {
 	s.ctx, s.cancel = nil, nil
 	s.list.invalidate()
 	s.detailSlot.invalidate()
+	s.pageSlot.invalidate()
 }
 
 func (s issueScreen) hasProblem() bool { return s.problem >= 0 }
@@ -187,10 +198,18 @@ func (m *model) fetchBoard() tea.Cmd {
 		return nil
 	}
 	seq := s.list.begin()
-	return fetchIssueBoard(s.readContext(), s.run, seq, s.generation, m.now, s.repo)
+	return fetchIssueBoard(s.readContext(), s.run, seq, s.generation, m.now, s.repo, s.loadedCounts())
 }
 
-func fetchIssueBoard(ctx context.Context, run gh.Runner, seq, generation int, at time.Time, repo gh.Repo) tea.Cmd {
+func (s issueScreen) loadedCounts() gh.BoardKeep {
+	keep := gh.BoardKeep{Open: len(s.board.Open), Projects: map[int]int{}}
+	for _, project := range s.board.Projects {
+		keep.Projects[project.Number] = len(project.Issues)
+	}
+	return keep
+}
+
+func fetchIssueBoard(ctx context.Context, run gh.Runner, seq, generation int, at time.Time, repo gh.Repo, keep gh.BoardKeep) tea.Cmd {
 	return func() tea.Msg {
 		msg := issueBoardMsg{seq: seq, generation: generation, at: at, repo: repo}
 		readCtx, cancel := context.WithTimeout(ctx, gh.ReadTimeout)
@@ -200,7 +219,7 @@ func fetchIssueBoard(ctx context.Context, run gh.Runner, seq, generation int, at
 				return msg
 			}
 		}
-		msg.board, msg.err = gh.LoadBoard(readCtx, run, msg.repo.Owner, msg.repo.Name)
+		msg.board, msg.err = gh.LoadBoardPages(readCtx, run, msg.repo.Owner, msg.repo.Name, keep)
 		return msg
 	}
 }
@@ -209,6 +228,8 @@ func (m *model) absorbIssue(msg issueMessage) tea.Cmd {
 	switch msg := msg.(type) {
 	case issueBoardMsg:
 		return m.absorbIssueBoard(msg)
+	case issuePageMsg:
+		return m.absorbIssuePage(msg)
 	case issueDetailMsg:
 		return m.absorbIssueDetail(msg)
 	}
@@ -233,7 +254,87 @@ func (m *model) absorbIssueBoard(msg issueBoardMsg) tea.Cmd {
 		s.view = 0
 	}
 	s.rebuildRows()
-	return m.fetchIssueDetail()
+	return tea.Batch(m.fetchIssueDetail(), m.loadMoreIssues())
+}
+
+func (s issueScreen) moreAvailable() bool {
+	if s.inProject() {
+		return s.board.Projects[s.view].More
+	}
+	return s.board.OpenMore
+}
+
+func (s issueScreen) nearListEnd() bool { return len(s.rows)-1-s.cursor <= loadAheadRows }
+
+func (m *model) loadMoreIssues() tea.Cmd {
+	s := &m.issues
+	if !s.shown || !s.loaded || s.focus != prListFocus || s.pageSlot.busy || s.list.busy || !s.moreAvailable() || !s.nearListEnd() {
+		return nil
+	}
+	seq := s.pageSlot.begin()
+	return fetchIssuePage(s.readContext(), s.run, seq, s.generation, s.view, s.inProject(), s.pageSource())
+}
+
+func (s issueScreen) pageSource() func(ctx context.Context, run gh.Runner) (gh.IssuePage, error) {
+	if s.inProject() {
+		project := s.board.Projects[s.view]
+		return func(ctx context.Context, run gh.Runner) (gh.IssuePage, error) {
+			return gh.LoadProjectItemsPage(ctx, run, project.ID, project.Cursor)
+		}
+	}
+	repo, cursor := s.repo, s.board.OpenCursor
+	return func(ctx context.Context, run gh.Runner) (gh.IssuePage, error) {
+		return gh.LoadOpenIssuesPage(ctx, run, repo.Owner, repo.Name, cursor)
+	}
+}
+
+func fetchIssuePage(ctx context.Context, run gh.Runner, seq, generation, view int, inProject bool, load func(context.Context, gh.Runner) (gh.IssuePage, error)) tea.Cmd {
+	return func() tea.Msg {
+		readCtx, cancel := context.WithTimeout(ctx, gh.ReadTimeout)
+		defer cancel()
+		page, err := load(readCtx, run)
+		return issuePageMsg{seq: seq, generation: generation, inProject: inProject, view: view, page: page, err: err}
+	}
+}
+
+func (m *model) absorbIssuePage(msg issuePageMsg) tea.Cmd {
+	s := &m.issues
+	if !s.pageSlot.accepts(msg.seq) || msg.generation != s.generation {
+		return nil
+	}
+	s.pageSlot.busy = false
+	if msg.err != nil {
+		if !errors.Is(msg.err, context.Canceled) {
+			m.notice = "could not load more issues: " + sanitize(msg.err.Error())
+		}
+		return nil
+	}
+	if msg.inProject {
+		if msg.view >= len(s.board.Projects) {
+			return nil
+		}
+		project := &s.board.Projects[msg.view]
+		project.Issues = appendNewIssues(project.Issues, msg.page.Issues)
+		project.More, project.Cursor = msg.page.More, msg.page.Cursor
+	} else {
+		s.board.Open = appendNewIssues(s.board.Open, msg.page.Issues)
+		s.board.OpenMore, s.board.OpenCursor = msg.page.More, msg.page.Cursor
+	}
+	s.rebuildRows()
+	return tea.Batch(m.fetchIssueDetail(), m.loadMoreIssues())
+}
+
+func appendNewIssues(have, more []gh.Issue) []gh.Issue {
+	known := make(map[int]bool, len(have))
+	for _, issue := range have {
+		known[issue.Number] = true
+	}
+	for _, issue := range more {
+		if !known[issue.Number] {
+			have = append(have, issue)
+		}
+	}
+	return have
 }
 
 func (s *issueScreen) rebuildRows() {

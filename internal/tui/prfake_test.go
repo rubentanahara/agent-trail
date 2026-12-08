@@ -74,8 +74,8 @@ func newFakeGH(t *testing.T) *fakeGH {
 	f := &fakeGH{t: t, reply: map[string]fakeReply{}}
 	f.set(gh.RepoArgs(), testdata(t, "repo.json"))
 	f.set(gh.ViewerArgs(), []byte(prViewer+"\n"))
-	f.set(gh.ListArgs(), testdata(t, "list.json"))
-	f.set(gh.ReviewRequestedArgs(), testdata(t, "requested.json"))
+	f.set(gh.ListArgs(gh.ListLimit), testdata(t, "list.json"))
+	f.set(gh.ReviewRequestedArgs(gh.ListLimit), testdata(t, "requested.json"))
 	f.set(gh.RunsArgs(), testdata(t, "runs.json"))
 	for _, number := range []int{prForkPR, prBranchPR} {
 		f.set(gh.ViewArgs(number), viewJSON(t, number))

@@ -18,10 +18,10 @@ func TestLiveArgumentsAreAcceptedByTheInstalledGh(t *testing.T) {
 	if _, err := Viewer(ctx, run); err != nil {
 		t.Fatalf("Viewer: %v", err)
 	}
-	if _, err := List(ctx, run); err != nil {
+	if _, err := List(ctx, run, ListLimit); err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if _, err := ListReviewRequested(ctx, run); err != nil {
+	if _, err := ListReviewRequested(ctx, run, ListLimit); err != nil {
 		t.Fatalf("ListReviewRequested: %v", err)
 	}
 	out, err := run(ctx, ThreadsArgs("cli", "cli", 14781))

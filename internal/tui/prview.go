@@ -60,7 +60,7 @@ func (m model) renderPRScreen() string {
 }
 
 func (m model) prListTitle() string {
-	return "Pull requests (" + countText(len(m.pr.sections.All)) + ")"
+	return "Pull requests (" + countText(len(m.pr.sections.All), m.pr.limit) + ")"
 }
 
 func (m model) prHeader() string {

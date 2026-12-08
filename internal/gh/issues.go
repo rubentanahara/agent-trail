@@ -24,8 +24,17 @@ const fieldValueFragment = `__typename
 const issueFields = `number title state url createdAt updatedAt author{login} assignees(first:5){nodes{login}} labels(first:10){nodes{name}} milestone{title} comments{totalCount} parent{number title} subIssuesSummary{total completed}`
 
 const boardQuery = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){` +
-	`projectsV2(first:10){nodes{number title url field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}} items(first:100){totalCount nodes{fieldValues(first:20){nodes{` + fieldValueFragment + `}} content{__typename ... on Issue{` + issueFields + `}}}}}}` +
-	`issues(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{` + issueFields + `}}}}`
+	`projectsV2(first:10){nodes{id number title url field(name:"Status"){... on ProjectV2SingleSelectField{options{name}}} items(first:100){totalCount ` + pageInfoFields + ` nodes{` + itemFields + `}}}}` +
+	`issues(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount ` + pageInfoFields + ` nodes{` + issueFields + `}}}}`
+
+const pageInfoFields = `pageInfo{hasNextPage endCursor}`
+
+const itemFields = `fieldValues(first:20){nodes{` + fieldValueFragment + `}} content{__typename ... on Issue{` + issueFields + `}}`
+
+const openIssuesPageQuery = `query($owner:String!,$name:String!,$after:String!){repository(owner:$owner,name:$name){` +
+	`issues(first:100,after:$after,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount ` + pageInfoFields + ` nodes{` + issueFields + `}}}}`
+
+const projectItemsPageQuery = `query($id:ID!,$after:String!){node(id:$id){... on ProjectV2{items(first:100,after:$after){totalCount ` + pageInfoFields + ` nodes{` + itemFields + `}}}}}`
 
 const issueDetailQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){body ` +
 	`comments(first:50){totalCount nodes{id author{login} body createdAt url}} ` +
@@ -66,6 +75,9 @@ func (i Issue) Field(name string) string {
 }
 
 type Project struct {
+	ID      string
+	More    bool
+	Cursor  string
 	Number  int
 	Title   string
 	URL     string
@@ -75,9 +87,17 @@ type Project struct {
 }
 
 type Board struct {
-	Projects  []Project
-	Open      []Issue
-	OpenTotal int
+	Projects   []Project
+	Open       []Issue
+	OpenTotal  int
+	OpenMore   bool
+	OpenCursor string
+}
+
+type IssuePage struct {
+	Issues []Issue
+	More   bool
+	Cursor string
 }
 
 type IssueRef struct {
@@ -150,6 +170,17 @@ type rawFieldValue struct {
 	} `json:"field"`
 }
 
+type rawPageInfo struct {
+	HasNextPage bool   `json:"hasNextPage"`
+	EndCursor   string `json:"endCursor"`
+}
+
+type rawItems struct {
+	TotalCount int              `json:"totalCount"`
+	PageInfo   rawPageInfo      `json:"pageInfo"`
+	Nodes      []rawProjectItem `json:"nodes"`
+}
+
 type rawProjectItem struct {
 	FieldValues struct {
 		Nodes []rawFieldValue `json:"nodes"`
@@ -165,6 +196,7 @@ type rawBoard struct {
 		Repository struct {
 			Projects struct {
 				Nodes []struct {
+					ID     string `json:"id"`
 					Number int    `json:"number"`
 					Title  string `json:"title"`
 					URL    string `json:"url"`
@@ -173,17 +205,33 @@ type rawBoard struct {
 							Name string `json:"name"`
 						} `json:"options"`
 					} `json:"field"`
-					Items struct {
-						TotalCount int              `json:"totalCount"`
-						Nodes      []rawProjectItem `json:"nodes"`
-					} `json:"items"`
+					Items rawItems `json:"items"`
 				} `json:"nodes"`
 			} `json:"projectsV2"`
-			Issues struct {
-				TotalCount int        `json:"totalCount"`
-				Nodes      []rawIssue `json:"nodes"`
-			} `json:"issues"`
+			Issues rawIssues `json:"issues"`
 		} `json:"repository"`
+	} `json:"data"`
+}
+
+type rawIssues struct {
+	TotalCount int         `json:"totalCount"`
+	PageInfo   rawPageInfo `json:"pageInfo"`
+	Nodes      []rawIssue  `json:"nodes"`
+}
+
+type rawOpenPage struct {
+	Data struct {
+		Repository struct {
+			Issues rawIssues `json:"issues"`
+		} `json:"repository"`
+	} `json:"data"`
+}
+
+type rawItemsPage struct {
+	Data struct {
+		Node struct {
+			Items rawItems `json:"items"`
+		} `json:"node"`
 	} `json:"data"`
 }
 
@@ -236,6 +284,36 @@ func LoadBoard(ctx context.Context, run Runner, owner, name string) (Board, erro
 	return DecodeBoard(out)
 }
 
+type BoardKeep struct {
+	Open     int
+	Projects map[int]int
+}
+
+func LoadBoardPages(ctx context.Context, run Runner, owner, name string, keep BoardKeep) (Board, error) {
+	board, err := LoadBoard(ctx, run, owner, name)
+	if err != nil {
+		return Board{}, err
+	}
+	for board.OpenMore && len(board.Open) < keep.Open {
+		page, err := LoadOpenIssuesPage(ctx, run, owner, name, board.OpenCursor)
+		if err != nil || page.Cursor == board.OpenCursor {
+			return board, err
+		}
+		board.Open, board.OpenMore, board.OpenCursor = append(board.Open, page.Issues...), page.More, page.Cursor
+	}
+	for i := range board.Projects {
+		project := &board.Projects[i]
+		for project.More && len(project.Issues) < keep.Projects[project.Number] {
+			page, err := LoadProjectItemsPage(ctx, run, project.ID, project.Cursor)
+			if err != nil || page.Cursor == project.Cursor {
+				return board, err
+			}
+			project.Issues, project.More, project.Cursor = append(project.Issues, page.Issues...), page.More, page.Cursor
+		}
+	}
+	return board, nil
+}
+
 func LoadIssueDetail(ctx context.Context, run Runner, owner, name string, number int) (IssueDetail, error) {
 	out, err := run(ctx, IssueDetailArgs(owner, name, number))
 	if err != nil {
@@ -250,25 +328,69 @@ func DecodeBoard(data []byte) (Board, error) {
 		return Board{}, err
 	}
 	repo := raw.Data.Repository
-	board := Board{OpenTotal: repo.Issues.TotalCount}
-	for _, issue := range repo.Issues.Nodes {
-		board.Open = append(board.Open, issue.decode())
-	}
+	open := repo.Issues.decode()
+	board := Board{Open: open.Issues, OpenTotal: repo.Issues.TotalCount, OpenMore: open.More, OpenCursor: open.Cursor}
 	for _, node := range repo.Projects.Nodes {
-		project := Project{Number: node.Number, Title: node.Title, URL: node.URL, Total: node.Items.TotalCount}
+		items := node.Items.decode()
+		project := Project{ID: node.ID, Number: node.Number, Title: node.Title, URL: node.URL, Total: node.Items.TotalCount, Issues: items.Issues, More: items.More, Cursor: items.Cursor}
 		for _, option := range node.Status.Options {
 			project.Columns = append(project.Columns, option.Name)
-		}
-		for _, item := range node.Items.Nodes {
-			if item.Content.Kind == issueContent {
-				issue := item.Content.decode()
-				issue.Fields = decodeFields(item.FieldValues.Nodes)
-				project.Issues = append(project.Issues, issue)
-			}
 		}
 		board.Projects = append(board.Projects, project)
 	}
 	return board, nil
+}
+
+func (r rawIssues) decode() IssuePage {
+	page := IssuePage{More: r.PageInfo.HasNextPage, Cursor: r.PageInfo.EndCursor}
+	for _, issue := range r.Nodes {
+		page.Issues = append(page.Issues, issue.decode())
+	}
+	return page
+}
+
+func (r rawItems) decode() IssuePage {
+	page := IssuePage{More: r.PageInfo.HasNextPage, Cursor: r.PageInfo.EndCursor}
+	for _, item := range r.Nodes {
+		if item.Content.Kind == issueContent {
+			issue := item.Content.decode()
+			issue.Fields = decodeFields(item.FieldValues.Nodes)
+			page.Issues = append(page.Issues, issue)
+		}
+	}
+	return page
+}
+
+func OpenIssuesPageArgs(owner, name, after string) []string {
+	return []string{"api", "graphql", "-f", "query=" + openIssuesPageQuery, "-f", "owner=" + owner, "-f", "name=" + name, "-f", "after=" + after}
+}
+
+func ProjectItemsPageArgs(projectID, after string) []string {
+	return []string{"api", "graphql", "-f", "query=" + projectItemsPageQuery, "-f", "id=" + projectID, "-f", "after=" + after}
+}
+
+func LoadOpenIssuesPage(ctx context.Context, run Runner, owner, name, after string) (IssuePage, error) {
+	out, err := run(ctx, OpenIssuesPageArgs(owner, name, after))
+	if err != nil {
+		return IssuePage{}, err
+	}
+	var raw rawOpenPage
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return IssuePage{}, err
+	}
+	return raw.Data.Repository.Issues.decode(), nil
+}
+
+func LoadProjectItemsPage(ctx context.Context, run Runner, projectID, after string) (IssuePage, error) {
+	out, err := run(ctx, ProjectItemsPageArgs(projectID, after))
+	if err != nil {
+		return IssuePage{}, err
+	}
+	var raw rawItemsPage
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return IssuePage{}, err
+	}
+	return raw.Data.Node.Items.decode(), nil
 }
 
 func (r rawIssue) decode() Issue {

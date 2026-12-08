@@ -20,6 +20,7 @@ const (
 	prRateLimitFor = 5 * time.Minute
 	prMaxBackoff   = 2
 	prLoadingAfter = 150 * time.Millisecond
+	loadAheadRows  = 5
 )
 
 type prTab int
@@ -46,6 +47,7 @@ type prStartMsg struct{}
 
 type prListMsg struct {
 	seq, generation int
+	limit           int
 	at              time.Time
 	open, requested []gh.PR
 	viewer          string
@@ -165,6 +167,7 @@ type prScreen struct {
 	focus       prFocus
 	tab         prTab
 	zoomed      bool
+	limit       int
 
 	filterText string
 	filter     query
@@ -203,6 +206,7 @@ type prScreen struct {
 func newPRScreen(repo string) prScreen {
 	return prScreen{
 		run:          gh.Exec(repo),
+		limit:        gh.ListLimit,
 		open:         openInBrowser,
 		details:      map[int]gh.PR{},
 		stamps:       map[int]prStamp{},
@@ -328,12 +332,12 @@ func (m *model) fetchPRs() tea.Cmd {
 	}
 	seq := p.list.begin()
 	p.lastFetch = m.now
-	return fetchPRList(p.readContext(), p.run, seq, p.generation, m.now, p.viewer, p.repo)
+	return fetchPRList(p.readContext(), p.run, seq, p.generation, m.now, p.viewer, p.repo, p.limit)
 }
 
-func fetchPRList(ctx context.Context, run gh.Runner, seq, generation int, at time.Time, viewer string, repo gh.Repo) tea.Cmd {
+func fetchPRList(ctx context.Context, run gh.Runner, seq, generation int, at time.Time, viewer string, repo gh.Repo, limit int) tea.Cmd {
 	return func() tea.Msg {
-		msg := prListMsg{seq: seq, generation: generation, at: at, viewer: viewer, repo: repo}
+		msg := prListMsg{seq: seq, generation: generation, at: at, viewer: viewer, repo: repo, limit: limit}
 		readCtx, cancel := context.WithTimeout(ctx, gh.ReadTimeout)
 		defer cancel()
 		msg.err = loadPRList(readCtx, run, &msg)
@@ -356,10 +360,10 @@ func loadPRList(ctx context.Context, run gh.Runner, msg *prListMsg) error {
 			return err
 		}
 	}
-	if msg.open, err = gh.List(ctx, run); err != nil {
+	if msg.open, err = gh.List(ctx, run, msg.limit); err != nil {
 		return err
 	}
-	msg.requested, err = gh.ListReviewRequested(ctx, run)
+	msg.requested, err = gh.ListReviewRequested(ctx, run, msg.limit)
 	return err
 }
 
@@ -408,7 +412,7 @@ func (m *model) absorbPRList(msg prListMsg) tea.Cmd {
 	p.index(msg.open, msg.requested)
 	p.rebuildRows()
 	m.selectWantedSessionPR()
-	return tea.Batch(m.fetchDetail(true), m.fetchTabData())
+	return tea.Batch(m.fetchDetail(true), m.fetchTabData(), m.loadMorePRs())
 }
 
 func (m *model) failPRList(msg prListMsg) {
@@ -460,17 +464,30 @@ func (p *prScreen) addSection(title string, prs []gh.PR) {
 	if len(matching) == 0 {
 		return
 	}
-	p.rows = append(p.rows, prRow{header: title + " (" + countText(len(matching)) + ")"})
+	p.rows = append(p.rows, prRow{header: title + " (" + countText(len(matching), p.limit) + ")"})
 	for _, pr := range matching {
 		p.rows = append(p.rows, prRow{number: pr.Number})
 	}
 }
 
-func countText(count int) string {
-	if count >= gh.ListLimit {
-		return strconv.Itoa(gh.ListLimit) + "+"
+func countText(count, limit int) string {
+	if count >= limit {
+		return strconv.Itoa(limit) + "+"
 	}
 	return strconv.Itoa(count)
+}
+
+func (p prScreen) moreAvailable() bool { return p.loaded && len(p.sections.All) >= p.limit }
+
+func (p prScreen) nearListEnd() bool { return len(p.rows)-1-p.cursor <= loadAheadRows }
+
+func (m *model) loadMorePRs() tea.Cmd {
+	p := &m.pr
+	if !p.shown || p.log != nil || p.focus != prListFocus || p.list.busy || !p.moreAvailable() || !p.nearListEnd() {
+		return nil
+	}
+	p.limit += gh.ListLimit
+	return m.fetchPRs()
 }
 
 func prHaystack(pr gh.PR) string {

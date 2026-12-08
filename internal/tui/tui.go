@@ -516,9 +516,11 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case m.filesScreen.shown:
 		return m.filesKey(msg.String())
 	case m.issues.shown:
-		return m.issuesKey(msg)
+		cmd, quit := m.issuesKey(msg)
+		return tea.Batch(cmd, m.loadMoreIssues()), quit
 	case m.pr.shown:
-		return m.prKey(msg)
+		cmd, quit := m.prKey(msg)
+		return tea.Batch(cmd, m.loadMorePRs()), quit
 	}
 	if target, ok := focusKeys[msg.String()]; ok {
 		m.focus = target

@@ -39,8 +39,8 @@ func manyPullRequests(t *testing.T, count int) []byte {
 
 func TestTwoHundredPullRequestsRedrawWithinTheBudget(t *testing.T) {
 	fake := newFakeGH(t)
-	fake.set(gh.ListArgs(), manyPullRequests(t, 200))
-	fake.set(gh.ReviewRequestedArgs(), []byte("[]"))
+	fake.set(gh.ListArgs(gh.ListLimit), manyPullRequests(t, 200))
+	fake.set(gh.ReviewRequestedArgs(gh.ListLimit), []byte("[]"))
 	for _, number := range []int{1000, 1001} {
 		fake.set(gh.ViewArgs(number), viewJSON(t, prBranchPR))
 	}

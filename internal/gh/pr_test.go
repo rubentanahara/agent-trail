@@ -102,15 +102,15 @@ func TestArgumentBuildersUseFlagEqualsValueForm(t *testing.T) {
 	if got := ViewArgs(7); got[0] != "pr" || got[1] != "view" || got[2] != "7" {
 		t.Fatalf("ViewArgs = %v", got)
 	}
-	for _, args := range [][]string{ListArgs(), ReviewRequestedArgs(), ViewArgs(7), ViewerArgs()} {
+	for _, args := range [][]string{ListArgs(ListLimit), ReviewRequestedArgs(ListLimit), ViewArgs(7), ViewerArgs()} {
 		for _, arg := range args[2:] {
 			if len(arg) > 1 && arg[0] == '-' && !containsEquals(arg) {
 				t.Fatalf("flag %q is not in --flag=value form (%v)", arg, args)
 			}
 		}
 	}
-	if !slices.Contains(ReviewRequestedArgs(), "--search=review-requested:@me") {
-		t.Fatalf("ReviewRequestedArgs = %v", ReviewRequestedArgs())
+	if !slices.Contains(ReviewRequestedArgs(ListLimit), "--search=review-requested:@me") {
+		t.Fatalf("ReviewRequestedArgs = %v", ReviewRequestedArgs(ListLimit))
 	}
 	if !slices.Contains(ViewerArgs(), "--cache=1h") {
 		t.Fatalf("ViewerArgs = %v", ViewerArgs())
@@ -138,10 +138,10 @@ func TestListViewAndViewerGoThroughTheRunner(t *testing.T) {
 		}
 		return []byte("me\n"), nil
 	}
-	if _, err := List(context.Background(), run); err != nil {
+	if _, err := List(context.Background(), run, ListLimit); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListReviewRequested(context.Background(), run); err != nil {
+	if _, err := ListReviewRequested(context.Background(), run, ListLimit); err != nil {
 		t.Fatal(err)
 	}
 	if pr, err := View(context.Background(), run, 14781); err != nil || pr.Number != 14781 {

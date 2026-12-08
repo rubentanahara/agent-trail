@@ -99,12 +99,12 @@ type Sections struct {
 	All         []PR
 }
 
-func ListArgs() []string {
-	return []string{"pr", "list", "--state=open", "--limit=" + strconv.Itoa(ListLimit), "--json=" + listFields}
+func ListArgs(limit int) []string {
+	return []string{"pr", "list", "--state=open", "--limit=" + strconv.Itoa(limit), "--json=" + listFields}
 }
 
-func ReviewRequestedArgs() []string {
-	return []string{"pr", "list", "--state=open", "--limit=" + strconv.Itoa(ListLimit), "--search=review-requested:@me", "--json=" + listFields}
+func ReviewRequestedArgs(limit int) []string {
+	return []string{"pr", "list", "--state=open", "--limit=" + strconv.Itoa(limit), "--search=review-requested:@me", "--json=" + listFields}
 }
 
 func ViewArgs(number int) []string {
@@ -115,16 +115,16 @@ func ViewerArgs() []string {
 	return []string{"api", "user", "--cache=" + viewerCacheTTL, "--jq=.login"}
 }
 
-func List(ctx context.Context, run Runner) ([]PR, error) {
-	out, err := run(ctx, ListArgs())
+func List(ctx context.Context, run Runner, limit int) ([]PR, error) {
+	out, err := run(ctx, ListArgs(limit))
 	if err != nil {
 		return nil, err
 	}
 	return DecodeList(out)
 }
 
-func ListReviewRequested(ctx context.Context, run Runner) ([]PR, error) {
-	out, err := run(ctx, ReviewRequestedArgs())
+func ListReviewRequested(ctx context.Context, run Runner, limit int) ([]PR, error) {
+	out, err := run(ctx, ReviewRequestedArgs(limit))
 	if err != nil {
 		return nil, err
 	}

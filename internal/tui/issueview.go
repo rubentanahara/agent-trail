@@ -74,6 +74,8 @@ func (m model) issueHeader() string {
 	switch {
 	case s.list.busy && s.loaded:
 		header += faintStyle.Render(" · refreshing…")
+	case s.pageSlot.busy:
+		header += faintStyle.Render(" · loading more…")
 	case s.loaded && !m.now.IsZero():
 		header += faintStyle.Render(" · updated " + ageAt(s.lastOK, m.now) + " ago")
 	}
