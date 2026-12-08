@@ -26,6 +26,7 @@ const (
 	infoPaneRows         = 17
 	hideLeftBelow        = 70
 	whoWidth             = 20
+	sessionWidth         = 16
 	kindWidth            = 10
 	timeLayout           = "01-02 15:04:05"
 	shortIDLength        = 8
@@ -89,14 +90,41 @@ func (m model) layout() geometry {
 		return m.zoomedLayout()
 	}
 	bodyH := m.height - footerHeight - headerHeight
-	g := geometry{showLeft: m.width >= hideLeftBelow, rightW: m.width}
+	rightHidden := m.hidden[eventsPane] && m.hidden[detailPane]
+	leftHidden := m.hidden[sessionsPane] && m.hidden[infoPane]
+	g := geometry{showLeft: !leftHidden && (m.width >= hideLeftBelow || rightHidden), rightW: m.width}
 	if g.showLeft {
 		g.leftW = max(minLeftWidth, min(m.width*leftPercent/100, maxLeftWidth))
 		g.rightW = m.width - g.leftW
-		g.sessionsH, g.infoH = split(bodyH, min(infoPaneRows, bodyH/2))
+		if rightHidden {
+			g.leftW, g.rightW = m.width, 0
+		}
+		g.sessionsH, g.infoH = m.splitLeft(bodyH)
 	}
-	g.eventsH, g.detailH = split(bodyH, bodyH-max(minPaneHeight, bodyH*eventsPercent/100))
+	if !rightHidden {
+		g.eventsH, g.detailH = m.splitRight(bodyH)
+	}
 	return g
+}
+
+func (m model) splitLeft(bodyH int) (int, int) {
+	switch {
+	case m.hidden[sessionsPane]:
+		return 0, bodyH
+	case m.hidden[infoPane]:
+		return bodyH, 0
+	}
+	return split(bodyH, min(infoPaneRows, bodyH/2))
+}
+
+func (m model) splitRight(bodyH int) (int, int) {
+	switch {
+	case m.hidden[eventsPane]:
+		return 0, bodyH
+	case m.hidden[detailPane]:
+		return bodyH, 0
+	}
+	return split(bodyH, bodyH-max(minPaneHeight, bodyH*eventsPercent/100))
 }
 
 func (m model) zoomedLayout() geometry {
@@ -121,6 +149,9 @@ func (m model) paneAt(x, y int) pane {
 	g := m.layout()
 	switch {
 	case g.showLeft && x < g.leftW:
+		if m.hidden[sessionsPane] {
+			return m.focus
+		}
 		return sessionsPane
 	case y < g.eventsH:
 		return eventsPane
@@ -161,12 +192,15 @@ func (m model) render() string {
 		paneBox{m.detailTitle(), strings.Split(m.detail.View(), "\n"), g.rightW, g.detailH, m.borderFor(detailPane)}.render(),
 	)
 	body := right
+	if g.rightW == 0 {
+		body = ""
+	}
 	if g.showLeft {
 		left := stack(
 			paneBox{m.sessionsTitle(), m.sessionRows(g.leftW-2, g.sessionsH-borderAndTitle-1), g.leftW, g.sessionsH, m.borderFor(sessionsPane)}.render(),
 			paneBox{m.infoTitle(), m.infoRows(g.leftW - 2), g.leftW, g.infoH, idleColour}.render(),
 		)
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+		body = lipgloss.JoinHorizontal(lipgloss.Top, left, body)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, fit(m.monitorHeader(), m.width), body, m.footerLine(m.footer()))
 }
@@ -303,7 +337,14 @@ func (m model) eventRows(width, rows int) []string {
 }
 
 func (m model) plainEventBody(event trail.Event) string {
-	return fmt.Sprintf("%s%s %s %s", m.eventWhoIcon(event), fit(m.eventWho(event), whoWidth), fit(string(event.Kind), kindWidth), event.Summary)
+	return fmt.Sprintf("%s%s%s %s %s", m.sessionCell(event), m.eventWhoIcon(event), fit(m.eventWho(event), whoWidth), fit(string(event.Kind), kindWidth), event.Summary)
+}
+
+func (m model) sessionCell(event trail.Event) string {
+	if m.hideSession {
+		return ""
+	}
+	return fit(m.eventSessionLabel(event), sessionWidth) + " "
 }
 
 func (m model) styledEventBody(event trail.Event) string {
@@ -320,7 +361,7 @@ func (m model) styledEventBody(event trail.Event) string {
 	default:
 		kind = cliStyle(event.CLI).Render(kind)
 	}
-	return who + " " + kind + " " + summary
+	return faintStyle.Render(m.sessionCell(event)) + who + " " + kind + " " + summary
 }
 
 func (m model) sessionRows(width, rows int) []string {
@@ -572,13 +613,13 @@ func (m model) paneHints() []string {
 	case sessionsPane:
 		return []string{"↑↓ pick", "enter events", "c continue", "y summary", "d files", "space fold", "x delete", "o running only", "m " + shownOrHidden(!m.hideAutomated) + " automated", "/ filter", "a all", "C copy"}
 	case eventsPane:
-		return []string{"↑↓ move", "enter detail", "s event's session", "y summary", "d files", "a all", "n " + shownOrHidden(!m.hideNoise) + " noise", "u usage", "f follow", "C copy line", "ctrl+y copy all", "/ filter"}
+		return []string{"↑↓ move", "enter detail", "s event's session", "y summary", "d files", "a all", "n " + shownOrHidden(!m.hideNoise) + " noise", "u usage", "S session", "f follow", "C copy line", "ctrl+y copy all", "/ filter"}
 	}
 	return []string{"↑↓ scroll", "r " + rawOrText(m.raw), "C copy", "/ filter lines", "esc back"}
 }
 
 func (m model) globalHints() []string {
-	return []string{"tab panes", "{ } screens", "z " + zoomAction(m.zoomed), "w waiting", "t stats", "q quit"}
+	return []string{"tab panes", "! @ # $ hide", "{ } screens", "z " + zoomAction(m.zoomed), "w waiting", "t stats", "q quit"}
 }
 
 func rawOrText(raw bool) string {

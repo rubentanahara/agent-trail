@@ -103,3 +103,40 @@ func TestIconsRenderFitsTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestEventsShowAndFilterBySessionName(t *testing.T) {
+	m := sized(newModel(nil, familyBatch(), Context{Repo: "/repo"}), 160, 40)
+	for _, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+		if strings.Contains(line, "codex works") && !strings.Contains(line, "codex task") {
+			t.Errorf("codex row lacks its session name: %q", line)
+		}
+		if strings.Contains(line, "agent x works") && !strings.Contains(line, "parent task") {
+			t.Errorf("agent row lacks its top-level session name: %q", line)
+		}
+	}
+	m = press(m, "2", "/", "c", "o", "d", "e", "x", " ", "t", "a", "s", "k", "enter")
+	if got := strings.Join(visibleSummaries(m), ","); got != "codex works" {
+		t.Fatalf("visible = %q", got)
+	}
+}
+
+func TestSessionColumnToggles(t *testing.T) {
+	m := sized(newModel(nil, familyBatch(), Context{Repo: "/repo"}), 160, 40)
+	m = press(m, "2")
+	if got := sessionNameCount(ansi.Strip(m.render()), "codex works"); got != 2 {
+		t.Fatalf("name count with column = %d, want 2", got)
+	}
+	m = press(m, "S")
+	if got := sessionNameCount(ansi.Strip(m.render()), "codex works"); got != 1 {
+		t.Fatalf("name count without column = %d, want 1", got)
+	}
+}
+
+func sessionNameCount(screen, row string) int {
+	for _, line := range strings.Split(screen, "\n") {
+		if strings.Contains(line, row) {
+			return strings.Count(line, "codex task")
+		}
+	}
+	return -1
+}

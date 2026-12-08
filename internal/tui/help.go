@@ -29,6 +29,7 @@ var helpSections = []helpSection{
 		{"ctrl+y", "copy every event in the Events list, as filtered, one per line"},
 		{"esc", "clear the filter, leave the detail pane, then back to all sessions"},
 		{"z", "zoom the focused pane to the whole screen, or restore"},
+		{"! @ # $", "hide or show the sessions, events, detail or session info pane; 1 2 3 also show a hidden pane"},
 		{"w", "jump to the session that has waited for you the longest"},
 		{"y", "summarize the selected session with Claude Haiku, or go back"},
 		{"c", "continue the selected session in its own CLI"},
@@ -56,6 +57,7 @@ var helpSections = []helpSection{
 		{"a", "show all sessions"},
 		{"n", "show or hide noise rows"},
 		{"u", "show or hide token-usage rows"},
+		{"S", "show or hide the session column"},
 		{"f", "turn auto-scroll to the newest event on or off"},
 	}},
 	{"Detail pane", []keyHelp{

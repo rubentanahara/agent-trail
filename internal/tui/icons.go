@@ -43,6 +43,17 @@ func (m model) agentName(event trail.Event) string {
 	return cmp.Or(session.Name, event.Agent)
 }
 
+func (m model) eventSessionLabel(event trail.Event) string {
+	session, ok := m.sessions[event.Session]
+	if !ok {
+		return event.Session
+	}
+	if parent, listed := m.sessions[session.Parent]; listed && m.isChild(session) {
+		session = parent
+	}
+	return sessionLabel(session)
+}
+
 func (m model) eventWho(event trail.Event) string {
 	if name := m.agentName(event); name != "" {
 		return name

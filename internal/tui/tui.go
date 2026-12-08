@@ -32,6 +32,11 @@ const (
 	paneCount
 )
 
+const (
+	infoPane  = paneCount
+	hideSlots = paneCount + 1
+)
+
 type pollMsg struct{ at time.Time }
 
 type batchMsg struct{ batch trail.Batch }
@@ -88,9 +93,11 @@ type model struct {
 	follow        bool
 	showUsage     bool
 	hideNoise     bool
+	hideSession   bool
 	runningOnly   bool
 	hideAutomated bool
 	zoomed        bool
+	hidden        [hideSlots]bool
 
 	focus        pane
 	search       textinput.Model
@@ -134,6 +141,7 @@ type model struct {
 var (
 	noiseKinds = map[trail.Kind]bool{trail.KindAttachment: true, trail.KindSystem: true}
 	focusKeys  = map[string]pane{"1": sessionsPane, "2": eventsPane, "3": detailPane}
+	hideKeys   = map[string]pane{"!": sessionsPane, "@": eventsPane, "#": detailPane, "$": infoPane}
 )
 
 func isNoise(event trail.Event) bool {
@@ -302,7 +310,7 @@ func (m *model) absorb(batch trail.Batch) {
 	}
 	for _, event := range batch.Events {
 		m.events = append(m.events, event)
-		m.haystack = append(m.haystack, strings.ToLower(event.Who()+" "+m.agentName(event)+" "+string(event.Kind)+" "+event.Summary))
+		m.haystack = append(m.haystack, strings.ToLower(m.eventSessionLabel(event)+" "+event.Who()+" "+m.agentName(event)+" "+string(event.Kind)+" "+event.Summary))
 		if m.includes(len(m.events) - 1) {
 			m.visible = append(m.visible, len(m.events)-1)
 		}
@@ -522,7 +530,12 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		cmd, quit := m.prKey(msg)
 		return tea.Batch(cmd, m.loadMorePRs()), quit
 	}
+	if target, ok := hideKeys[msg.String()]; ok {
+		m.toggleHidden(target)
+		return nil, false
+	}
 	if target, ok := focusKeys[msg.String()]; ok {
+		m.hidden[target] = false
 		m.focus = target
 		return nil, false
 	}
@@ -555,9 +568,9 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "y":
 		return m.toggleSummary(), false
 	case "tab":
-		m.focus = (m.focus + 1) % paneCount
+		m.focusNext(1)
 	case "shift+tab":
-		m.focus = (m.focus + paneCount - 1) % paneCount
+		m.focusNext(paneCount - 1)
 	case "/":
 		return m.startSearch(), false
 	case "esc":
@@ -572,6 +585,8 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "n":
 		m.hideNoise = !m.hideNoise
 		m.refilter()
+	case "S":
+		m.hideSession = !m.hideSession
 	case "r":
 		m.raw = !m.raw
 		m.showDetailFromTop()
@@ -585,6 +600,26 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.paneKey(msg), false
 	}
 	return nil, false
+}
+
+func (m *model) focusNext(step pane) {
+	for range paneCount {
+		m.focus = (m.focus + step) % paneCount
+		if !m.hidden[m.focus] {
+			return
+		}
+	}
+}
+
+func (m *model) toggleHidden(target pane) {
+	m.hidden[target] = !m.hidden[target]
+	if m.hidden[sessionsPane] && m.hidden[eventsPane] && m.hidden[detailPane] {
+		m.hidden[target] = false
+		return
+	}
+	if m.hidden[m.focus] {
+		m.focusNext(1)
+	}
 }
 
 func (m *model) startSearch() tea.Cmd {
