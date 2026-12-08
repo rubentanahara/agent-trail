@@ -55,7 +55,7 @@ func TestSummaryNeverExceedsTheTerminal(t *testing.T) {
 
 func TestSummaryFilterMatchesRenderedText(t *testing.T) {
 	m := markdownModel("## Goal\n- **bold** item\n- other thing", 140)
-	m.detailQuery = parseQuery("bold")
+	m.detailQuery = parseQuery("bold", fuzzyMatch)
 	got := detailText(m)
 	if !strings.Contains(got, "bold") || strings.Contains(got, "other") {
 		t.Fatalf("detail = %q", got)

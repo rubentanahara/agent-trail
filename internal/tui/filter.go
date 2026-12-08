@@ -18,7 +18,28 @@ type term struct {
 
 type query []term
 
-func parseQuery(input string) query {
+type matchMode int
+
+const (
+	fuzzyMatch matchMode = iota
+	containsMatch
+)
+
+func (mode matchMode) other() matchMode {
+	if mode == fuzzyMatch {
+		return containsMatch
+	}
+	return fuzzyMatch
+}
+
+func (mode matchMode) searchPrompt() string {
+	if mode == containsMatch {
+		return "/ [contains] "
+	}
+	return "/ "
+}
+
+func parseQuery(input string, mode matchMode) query {
 	var parsed query
 	for _, field := range strings.Fields(strings.ToLower(input)) {
 		switch {
@@ -27,7 +48,7 @@ func parseQuery(input string) query {
 		case strings.HasPrefix(field, "'") && len(field) > 1:
 			parsed = append(parsed, term{text: field[1:], exact: true})
 		default:
-			parsed = append(parsed, term{text: field})
+			parsed = append(parsed, term{text: field, exact: mode == containsMatch})
 		}
 	}
 	return parsed

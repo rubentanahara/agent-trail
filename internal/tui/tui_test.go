@@ -26,7 +26,7 @@ func TestQueryMatchesFuzzyExactAndExcludedTerms(t *testing.T) {
 		{"xyz", "claude tool bash", false},
 	}
 	for _, c := range cases {
-		if got := parseQuery(c.query).matches(c.haystack); got != c.want {
+		if got := parseQuery(c.query, fuzzyMatch).matches(c.haystack); got != c.want {
 			t.Errorf("parseQuery(%q).matches(%q) = %v, want %v", c.query, c.haystack, got, c.want)
 		}
 	}
@@ -65,6 +65,10 @@ func press(m model, keys ...string) model {
 			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "up":
 			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "alt+1", "alt+2", "alt+3":
+			msg = tea.KeyPressMsg{Code: []rune(key)[4], Mod: tea.ModAlt}
+		case "ctrl+t":
+			msg = tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}
 		default:
 			msg = tea.KeyPressMsg{Code: []rune(key)[0], Text: key}
 		}
@@ -217,9 +221,44 @@ func TestHighlightMarksTheMatchedCharacters(t *testing.T) {
 		{"'ab", "日本 ab", "日本 [ab]"},
 	}
 	for _, c := range cases {
-		if got := ansi.Strip(parseQuery(c.query).highlight(c.line, brackets)); got != c.want {
+		if got := ansi.Strip(parseQuery(c.query, fuzzyMatch).highlight(c.line, brackets)); got != c.want {
 			t.Errorf("highlight(%q, %q) = %q, want %q", c.query, c.line, got, c.want)
 		}
+	}
+}
+
+func TestContainsModeMatchesAndHighlightsOnlyTheLiteralText(t *testing.T) {
+	brackets := lipgloss.NewStyle().Transform(func(s string) string { return "[" + s + "]" })
+	contains := parseQuery("./apex", containsMatch)
+	if !contains.matches("cd ./apex now") || contains.matches("copilot . / a p e x") {
+		t.Fatal("contains mode must match only the literal text")
+	}
+	if got := ansi.Strip(contains.highlight("copilot ./apex x", brackets)); got != "copilot [./apex] x" {
+		t.Fatalf("highlight = %q", got)
+	}
+	fuzzy := parseQuery("./apex", fuzzyMatch)
+	if !fuzzy.matches("copilot . / a p e x") {
+		t.Fatal("fuzzy mode must still match scattered letters")
+	}
+}
+
+func TestCtrlTSwitchesSearchBetweenFuzzyAndContains(t *testing.T) {
+	m := sized(newModel(nil, sampleBatch(), Context{Repo: "/repo"}), 120, 40)
+	m.detailShown, m.detailData = 0, trail.Detail{Text: "make check passed\nbeta line"}
+	m = press(m, "3", "/", "m", "c", "k")
+	if !strings.Contains(ansi.Strip(m.detailContent()), "make check") {
+		t.Fatal("fuzzy mck should match make check")
+	}
+	m = press(m, "ctrl+t")
+	if m.matchMode != containsMatch || strings.Contains(ansi.Strip(m.detailContent()), "make check") {
+		t.Fatalf("contains mode kept the fuzzy match: %q", ansi.Strip(m.detailContent()))
+	}
+	if prompt := ansi.Strip(m.footer()); !strings.Contains(prompt, "[contains]") {
+		t.Fatalf("footer = %q", prompt)
+	}
+	m = press(m, "ctrl+t")
+	if m.matchMode != fuzzyMatch || !strings.Contains(ansi.Strip(m.detailContent()), "make check") {
+		t.Fatal("second ctrl+t did not restore fuzzy")
 	}
 }
 

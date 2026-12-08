@@ -23,7 +23,7 @@ const (
 	eventsPercent        = 55
 	minPaneHeight        = 5
 	minBoxHeight         = 3
-	infoPaneRows         = 15
+	infoPaneRows         = 17
 	hideLeftBelow        = 70
 	whoWidth             = 20
 	kindWidth            = 10
@@ -88,7 +88,7 @@ func (m model) layout() geometry {
 	if m.zoomed {
 		return m.zoomedLayout()
 	}
-	bodyH := m.height - footerHeight
+	bodyH := m.height - footerHeight - headerHeight
 	g := geometry{showLeft: m.width >= hideLeftBelow, rightW: m.width}
 	if g.showLeft {
 		g.leftW = max(minLeftWidth, min(m.width*leftPercent/100, maxLeftWidth))
@@ -100,7 +100,7 @@ func (m model) layout() geometry {
 }
 
 func (m model) zoomedLayout() geometry {
-	bodyH := m.height - footerHeight
+	bodyH := m.height - footerHeight - headerHeight
 	switch m.focus {
 	case sessionsPane:
 		return geometry{showLeft: true, leftW: m.width, sessionsH: bodyH}
@@ -164,11 +164,11 @@ func (m model) render() string {
 	if g.showLeft {
 		left := stack(
 			paneBox{m.sessionsTitle(), m.sessionRows(g.leftW-2, g.sessionsH-borderAndTitle-1), g.leftW, g.sessionsH, m.borderFor(sessionsPane)}.render(),
-			paneBox{m.infoTitle(), m.infoRows(), g.leftW, g.infoH, idleColour}.render(),
+			paneBox{m.infoTitle(), m.infoRows(g.leftW - 2), g.leftW, g.infoH, idleColour}.render(),
 		)
 		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, body, m.footerLine(m.footer()))
+	return lipgloss.JoinVertical(lipgloss.Left, fit(m.monitorHeader(), m.width), body, m.footerLine(m.footer()))
 }
 
 func (m model) footerLine(text string) string {
@@ -570,15 +570,15 @@ func fitHints(hints []string, room int) string {
 func (m model) paneHints() []string {
 	switch m.focus {
 	case sessionsPane:
-		return []string{"↑↓ pick", "enter events", "c continue", "y summary", "d files", "space fold", "x delete", "o running only", "m " + shownOrHidden(!m.hideAutomated) + " automated", "/ filter", "a all"}
+		return []string{"↑↓ pick", "enter events", "c continue", "y summary", "d files", "space fold", "x delete", "o running only", "m " + shownOrHidden(!m.hideAutomated) + " automated", "/ filter", "a all", "C copy"}
 	case eventsPane:
-		return []string{"↑↓ move", "enter detail", "s event's session", "y summary", "d files", "a all", "n " + shownOrHidden(!m.hideNoise) + " noise", "u usage", "f follow", "/ filter"}
+		return []string{"↑↓ move", "enter detail", "s event's session", "y summary", "d files", "a all", "n " + shownOrHidden(!m.hideNoise) + " noise", "u usage", "f follow", "C copy line", "ctrl+y copy all", "/ filter"}
 	}
-	return []string{"↑↓ scroll", "r " + rawOrText(m.raw), "/ filter lines", "esc back"}
+	return []string{"↑↓ scroll", "r " + rawOrText(m.raw), "C copy", "/ filter lines", "esc back"}
 }
 
 func (m model) globalHints() []string {
-	return []string{"tab panes", "z " + zoomAction(m.zoomed), "w waiting", "t stats", "q quit"}
+	return []string{"tab panes", "{ } screens", "z " + zoomAction(m.zoomed), "w waiting", "t stats", "q quit"}
 }
 
 func rawOrText(raw bool) string {

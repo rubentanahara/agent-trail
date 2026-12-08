@@ -96,6 +96,8 @@ type model struct {
 	search       textinput.Model
 	searching    bool
 	searchTarget pane
+	matchMode    matchMode
+	clipboard    func(string) error
 	filterText   [paneCount]string
 	filter       query
 	sessionQuery query
@@ -150,7 +152,7 @@ func newModel(follower *trail.Trail, history trail.Batch, context Context) model
 	hideAutomated := context.Repo == trail.EveryRepository
 	search := textinput.New()
 	search.Prompt = "/ "
-	search.Placeholder = "words must all match · 'exact · !exclude · esc clears"
+	search.Placeholder = "words must all match · 'exact · !exclude · ctrl+t fuzzy/contains · esc clears"
 	detail := viewport.New()
 	detail.SoftWrap = true
 	m := model{
@@ -164,6 +166,7 @@ func newModel(follower *trail.Trail, history trail.Batch, context Context) model
 		hideNoise:       true,
 		hideAutomated:   hideAutomated,
 		focus:           eventsPane,
+		clipboard:       pbcopy,
 		search:          search,
 		detail:          detail,
 		summary:         summaryState{rendered: &markdownCache{}},
@@ -243,6 +246,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishDelete(msg)
 	case resumedMsg:
 		m.finishResume(msg)
+	case copiedMsg:
+		m.finishCopy(msg)
 	case jumpedMsg:
 		m.finishJump(msg)
 	case summaryMsg:
@@ -255,6 +260,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		m.wheel(msg.Mouse())
 	case tea.MouseClickMsg:
+		if cmd, handled := m.clickTab(msg.Mouse()); handled {
+			cmds = append(cmds, cmd)
+			break
+		}
 		m.click(msg.Mouse())
 	case tea.KeyPressMsg:
 		before := m.layout()
@@ -492,6 +501,9 @@ func (m *model) moveEvents(delta int) {
 
 func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	m.notice = ""
+	if cmd, handled := m.tabKey(msg); handled {
+		return cmd, false
+	}
 	switch {
 	case m.searching:
 		return m.searchKey(msg), false
@@ -563,6 +575,10 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.showDetailFromTop()
 	case "f":
 		m.toggleFollow()
+	case copyKeyFocused:
+		return m.copyFocused(), false
+	case copyKeyVisible:
+		return m.copyVisibleEvents(), false
 	default:
 		return m.paneKey(msg), false
 	}
@@ -601,13 +617,13 @@ func (m *model) applyFilter(target pane, text string) {
 	m.filterText[target] = text
 	switch target {
 	case sessionsPane:
-		m.sessionQuery = parseQuery(text)
+		m.sessionQuery = parseQuery(text, m.matchMode)
 		m.reorderSessions()
 	case eventsPane:
-		m.filter = parseQuery(text)
+		m.filter = parseQuery(text, m.matchMode)
 		m.refilter()
 	case detailPane:
-		m.detailQuery = parseQuery(text)
+		m.detailQuery = parseQuery(text, m.matchMode)
 		m.showDetailFromTop()
 	}
 }
@@ -621,6 +637,9 @@ func sessionHaystack(session trail.Session) string {
 
 func (m *model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "ctrl+t":
+		m.toggleMatchMode()
+		return nil
 	case "enter":
 		m.searching = false
 		m.search.Blur()
@@ -634,6 +653,25 @@ func (m *model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 	m.search, cmd = m.search.Update(msg)
 	m.applyFilter(m.searchTarget, m.search.Value())
 	return cmd
+}
+
+func (m *model) toggleMatchMode() {
+	m.matchMode = m.matchMode.other()
+	m.search.Prompt = m.matchMode.searchPrompt()
+	m.sessionQuery = parseQuery(m.filterText[sessionsPane], m.matchMode)
+	m.filter = parseQuery(m.filterText[eventsPane], m.matchMode)
+	m.detailQuery = parseQuery(m.filterText[detailPane], m.matchMode)
+	m.reorderSessions()
+	m.refilter()
+	m.showDetailFromTop()
+	m.pr.filter = parseQuery(m.pr.filterText, m.matchMode)
+	m.pr.detailFilter = parseQuery(m.pr.detailFilterText, m.matchMode)
+	m.pr.rebuildRows()
+	m.issues.filter = parseQuery(m.issues.filterText, m.matchMode)
+	m.issues.rebuildRows()
+	if log := m.pr.log; log != nil {
+		log.search(log.text, m.matchMode)
+	}
 }
 
 func (m *model) jumpToEventSession() {
@@ -748,6 +786,10 @@ func (m *model) eventsKey(key string) {
 }
 
 func (m *model) wheel(mouse tea.Mouse) {
+	mouse.Y -= headerHeight
+	if mouse.Y < 0 {
+		return
+	}
 	delta := wheelRows
 	if mouse.Button == tea.MouseWheelUp {
 		delta = -wheelRows
@@ -767,7 +809,8 @@ func (m *model) wheel(mouse tea.Mouse) {
 }
 
 func (m *model) click(mouse tea.Mouse) {
-	if mouse.Button != tea.MouseLeft {
+	mouse.Y -= headerHeight
+	if mouse.Button != tea.MouseLeft || mouse.Y < 0 {
 		return
 	}
 	target := m.paneAt(mouse.X, mouse.Y)

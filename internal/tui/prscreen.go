@@ -276,7 +276,7 @@ func (m model) prAvailable() bool { return m.context.Repo != trail.EveryReposito
 
 func (m *model) openPRs() tea.Cmd {
 	if !m.prAvailable() {
-		m.notice = "pull requests need a single repository; start agent-trail inside one"
+		m.notice = prNeedsRepoNotice
 		return nil
 	}
 	p := &m.pr

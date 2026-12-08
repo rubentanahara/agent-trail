@@ -34,6 +34,12 @@ func (m *model) issuesKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		s.tab = (s.tab + issueTabCount - 1) % issueTabCount
 	case "]":
 		s.tab = (s.tab + 1) % issueTabCount
+	case copyKeyScreen:
+		return m.copyIssueFocused(), false
+	case copyKeyVisible:
+		return m.copyIssueList(), false
+	case copyKeyBlock:
+		return m.copyIssueBlock(), false
 	case "P":
 		return m.cycleIssueView(), false
 	case "R":
@@ -209,6 +215,9 @@ func (m *model) startIssueSearch() tea.Cmd {
 
 func (m *model) issueSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "ctrl+t":
+		m.toggleMatchMode()
+		return nil
 	case "enter":
 		m.issues.searching = false
 		m.search.Blur()
@@ -229,6 +238,6 @@ func (m *model) applyIssueFilter(text string) {
 	if s.filterText == text {
 		return
 	}
-	s.filterText, s.filter = text, parseQuery(text)
+	s.filterText, s.filter = text, parseQuery(text, m.matchMode)
 	s.rebuildRows()
 }

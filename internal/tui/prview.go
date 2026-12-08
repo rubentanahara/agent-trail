@@ -19,7 +19,7 @@ const (
 	prListPercentWide = 38
 	prListPercentMid  = 30
 	prMinListWidth    = 24
-	prHint            = "↑↓ move  [ ] tab  enter detail  o open  R refresh  r reply  e edit  v resolve  M merge  X close  A review  L log  E re-run  c line  / filter  ? keys  p back"
+	prHint            = "↑↓ move  [ ] tab  enter detail  o open  R refresh  r reply  e edit  v resolve  M merge  X close  A review  L log  E re-run  c line  / filter  Y copy  ctrl+l comment  { } screens  ? keys  p back"
 	noPullRequests    = "No open pull requests"
 	clockLayout       = "15:04"
 	truncationMark    = "→"
@@ -68,7 +68,7 @@ func (m model) prHeader() string {
 	if m.width < prSinglePaneBelow {
 		return m.compactHeader()
 	}
-	header := titleStyle.Render("Pull requests")
+	header := m.tabBar()
 	if p.repo.FullName != "" {
 		header += faintStyle.Render(" · " + p.repo.FullName)
 	}
@@ -80,7 +80,7 @@ func (m model) prHeader() string {
 
 func (m model) compactHeader() string {
 	number := m.pr.selectedNumber()
-	return titleStyle.Render(fmt.Sprintf("PR #%d", number)) + faintStyle.Render(fmt.Sprintf(" · tab %d/%d %s", m.pr.tab+1, prTabCount, prTabNames[m.pr.tab][0]))
+	return m.tabBar() + titleStyle.Render(fmt.Sprintf(" PR #%d", number)) + faintStyle.Render(fmt.Sprintf(" · tab %d/%d %s", m.pr.tab+1, prTabCount, prTabNames[m.pr.tab][0]))
 }
 
 func (m model) prFreshness() string {

@@ -3,12 +3,26 @@ package tui
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rubentanahara/agent-trail/internal/trail"
+)
+
+const (
+	maxFieldLines   = 2
+	maxLabelWidth   = 12
+	gaugeCells      = 8
+	gaugeFilled     = "▓"
+	gaugeEmpty      = "░"
+	gaugeWarnAt     = 70
+	gaugeDangerAt   = 90
+	percentScale    = 100
+	middleHeadShare = 3
+	wrapBreakpoints = " /-_"
 )
 
 func (m model) parentLabel(session trail.Session) string {
@@ -56,7 +70,7 @@ func stateLine(session trail.Session) string {
 	case trail.LivenessClosed:
 		return "closed"
 	}
-	return "open or closed not recorded by " + string(session.CLI) + activity
+	return "state " + billingNotRecorded + activity
 }
 
 func pidText(pid int) string {
@@ -73,33 +87,137 @@ func (m model) infoTitle() string {
 	return "Totals"
 }
 
-func (m model) infoRows() []string {
+func (m model) infoRows(width int) []string {
 	session, ok := m.sessions[m.sessionKeyAt(m.sessionCursor)]
 	if !ok {
-		return m.totalRows()
+		return m.totalRows(width)
 	}
-	rows := []string{
+	return renderFields([]infoField{
 		field("Name", sessionLabel(session)),
-		field("State", stateLine(session)),
-		field("Cost", costLine(session)),
+		field("State", joinParts(stateLine(session), m.cliIcon(session.CLI)+string(session.CLI))),
+		field("Model", joinParts(session.Model, optional("agent ", session.Agent))),
+		field("Cost", joinParts(costShort(session), billingShort(session))),
 		field("Turns", m.turns().line(session.Key)),
-		field("Limits", m.sessionLimits(session)),
-		field("CLI", m.cliIcon(session.CLI)+string(session.CLI)+optional(" · agent ", session.Agent)),
+		field("Limits", m.limitsWithGauge(session)),
+		tailField("Branch", m.iconBefore(gitIcon, session.Branch)),
+		tailField("Folder", m.iconBefore(folderIcon, session.Cwd)),
+		field("Tokens", tokenLine(session.Tokens)),
 		field("Parent", m.iconBefore(agentIcon, m.parentLabel(session))),
 		field("Agents", m.iconBefore(agentIcon, m.agentsLine(session.Key))),
-		field("Model", session.Model),
-		field("Branch", m.iconBefore(gitIcon, session.Branch)),
-		field("Folder", m.iconBefore(folderIcon, session.Cwd)),
-		field("Billing", billingLabel(session)),
-		field("Tokens", tokenLine(session.Tokens)),
 		field("Reported", reportedLine(session)),
 		field("Subagents", strings.Join(session.Subagents, ", ")),
 		field("Mode", session.Permission),
 		field("Active", activeSpan(session)),
 		field("Lines", linesLine(session)),
 		field("Events", fmt.Sprintf("%d · %d model calls", session.Events, session.Calls)),
+	}, width)
+}
+
+func (m model) limitsWithGauge(session trail.Session) string {
+	limits := m.sessionLimits(session)
+	if !session.HasContext {
+		return limits
 	}
-	return nonEmpty(rows)
+	return contextGauge(session.ContextPercent) + " " + limits
+}
+
+func joinParts(parts ...string) string {
+	return strings.Join(nonBlank(parts), " · ")
+}
+
+func contextGauge(percent float64) string {
+	filled := max(0, min(gaugeCells, int(math.Round(percent/percentScale*gaugeCells))))
+	bar := strings.Repeat(gaugeFilled, filled) + strings.Repeat(gaugeEmpty, gaugeCells-filled)
+	switch {
+	case percent >= gaugeDangerAt:
+		return failedStyle.Render(bar)
+	case percent >= gaugeWarnAt:
+		return waitingStyle.Render(bar)
+	}
+	return runningStyle.Render(bar)
+}
+
+func costShort(session trail.Session) string {
+	if session.PricedCalls == 0 {
+		return ""
+	}
+	cost := trail.Dollars(session.Tokens.CostUSD)
+	if session.PricedCalls < session.Calls {
+		cost += fmt.Sprintf(" (%d unpriced)", session.Calls-session.PricedCalls)
+	}
+	if session.Billing == trail.BillingAPI {
+		return apiStyle.Render(cost)
+	}
+	return "~" + cost
+}
+
+func billingShort(session trail.Session) string {
+	if session.Billing == trail.BillingUnknown {
+		return ""
+	}
+	return billingLabel(session)
+}
+
+type infoField struct {
+	label string
+	value string
+	tail  bool
+}
+
+func field(label, value string) infoField { return infoField{label: label, value: value} }
+
+func tailField(label, value string) infoField {
+	return infoField{label: label, value: value, tail: true}
+}
+
+func renderFields(fields []infoField, width int) []string {
+	present := make([]infoField, 0, len(fields))
+	labelWidth := 0
+	for _, f := range fields {
+		if strings.TrimSpace(f.value) == "" {
+			continue
+		}
+		present = append(present, f)
+		labelWidth = max(labelWidth, ansi.StringWidth(f.label))
+	}
+	labelWidth = min(labelWidth, maxLabelWidth)
+	valueWidth := max(1, width-labelWidth-1)
+	var rows []string
+	for _, f := range present {
+		label := labelStyle.Render(fmt.Sprintf("%-*s", labelWidth, f.label))
+		for _, line := range fieldLines(f, valueWidth) {
+			rows = append(rows, label+" "+line)
+			label = strings.Repeat(" ", labelWidth)
+		}
+	}
+	return rows
+}
+
+func fieldLines(f infoField, width int) []string {
+	if f.tail {
+		return []string{truncateMiddle(f.value, width)}
+	}
+	lines := strings.Split(ansi.Wrap(f.value, width, wrapBreakpoints), "\n")
+	if len(lines) > maxFieldLines {
+		lines = append(lines[:maxFieldLines-1], strings.Join(lines[maxFieldLines-1:], " "))
+	}
+	for i := range lines {
+		lines[i] += ansi.ResetStyle
+	}
+	return lines
+}
+
+func truncateMiddle(text string, width int) string {
+	textWidth := ansi.StringWidth(text)
+	if textWidth <= width {
+		return text
+	}
+	if width <= ansi.StringWidth(ellipsis)+1 {
+		return ansi.Truncate(text, width, ellipsis)
+	}
+	head := (width - 1) / middleHeadShare
+	tail := width - 1 - head
+	return ansi.Truncate(text, head, "") + ellipsis + ansi.TruncateLeft(text, textWidth-tail, "")
 }
 
 type sessionTotals struct {
@@ -132,9 +250,9 @@ func (m model) sumSessions() sessionTotals {
 	return totals
 }
 
-func (m model) totalRows() []string {
+func (m model) totalRows(width int) []string {
 	totals := m.sumSessions()
-	return nonEmpty([]string{
+	return renderFields([]infoField{
 		field("Repo", cmp.Or(m.context.Repo, everyRepositoryLabel)),
 		field("Running", fmt.Sprintf("%d sessions", m.runningCount())),
 		field("Sessions", m.cliCounts(totals)),
@@ -146,7 +264,7 @@ func (m model) totalRows() []string {
 		field("Events", fmt.Sprintf("%d", len(m.events))),
 		field("Prices", m.pricesLine()),
 		field("Legend", strings.TrimSpace(runningGlyph+"running "+waitingGlyph+waitingText+" "+closedGlyph+"closed "+unknownGlyph+"not recorded")),
-	})
+	}, width)
 }
 
 func (m model) cliCounts(totals sessionTotals) string {
@@ -169,23 +287,6 @@ func reportedLine(session trail.Session) string {
 		return ""
 	}
 	return trail.Dollars(session.ReportedCostUSD) + " by Claude Code"
-}
-
-func field(label, value string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
-	}
-	return labelStyle.Render(fmt.Sprintf("%-9s", label)) + " " + value
-}
-
-func nonEmpty(rows []string) []string {
-	out := rows[:0]
-	for _, row := range rows {
-		if row != "" {
-			out = append(out, row)
-		}
-	}
-	return out
 }
 
 func optional(prefix, value string) string {

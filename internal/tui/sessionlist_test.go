@@ -62,7 +62,7 @@ func TestWaitingReadsAsTextAndIsFilterable(t *testing.T) {
 	if state := scopeState(waiter); !strings.Contains(state, "waiting for you") || strings.Contains(state, "idle") {
 		t.Fatalf("scope state = %q", state)
 	}
-	if !parseQuery("waiting").matches(sessionHaystack(waiter)) || parseQuery("waiting").matches(sessionHaystack(worker)) {
+	if !parseQuery("waiting", fuzzyMatch).matches(sessionHaystack(waiter)) || parseQuery("waiting", fuzzyMatch).matches(sessionHaystack(worker)) {
 		t.Fatal("waiting does not single out the idle session")
 	}
 }
@@ -90,7 +90,8 @@ func TestCostColumnIsDollarsOrDash(t *testing.T) {
 			t.Errorf("%s row = %q, want %q", name, row, cost)
 		}
 	}
-	column, _, _ := strings.Cut(sessionsColumn(screen), "Totals")
+	_, body, _ := strings.Cut(screen, "\n")
+	column, _, _ := strings.Cut(sessionsColumn(body), "Totals")
 	for _, banned := range []string{"req", "out", "~", " API"} {
 		if strings.Contains(column, banned) {
 			t.Errorf("sessions pane shows %q:\n%s", banned, column)

@@ -166,7 +166,7 @@ func (m model) issuesAvailable() bool { return m.prAvailable() }
 
 func (m *model) openIssues() tea.Cmd {
 	if !m.issuesAvailable() {
-		m.notice = "issues need a single repository; start agent-trail inside one"
+		m.notice = issuesNeedRepoNotice
 		return nil
 	}
 	m.issues.shown, m.issues.openedAt = true, m.now

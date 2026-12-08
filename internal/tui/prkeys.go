@@ -68,6 +68,12 @@ func (m *model) prKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.shiftTab(1), false
 	case "R":
 		return m.refreshPRs(), false
+	case copyKeyScreen:
+		return m.copyPRFocused(), false
+	case copyKeyVisible:
+		return m.copyPRList(), false
+	case copyKeyBlock:
+		return m.copyPRBlock(), false
 	case "z":
 		p.zoomed = !p.zoomed
 	case "/":
@@ -206,6 +212,9 @@ func (m *model) startPRSearch() tea.Cmd {
 
 func (m *model) prSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "ctrl+t":
+		m.toggleMatchMode()
+		return nil
 	case "enter":
 		m.pr.searching = false
 		m.search.Blur()
@@ -227,11 +236,11 @@ func (m *model) applyPRFilter(text string) {
 		return
 	}
 	if p.focus == prDetailFocus {
-		p.detailFilterText, p.detailFilter = text, parseQuery(text)
+		p.detailFilterText, p.detailFilter = text, parseQuery(text, m.matchMode)
 		p.tabCursor[p.tab], p.tabTop[p.tab] = 0, 0
 		return
 	}
-	p.filterText, p.filter = text, parseQuery(text)
+	p.filterText, p.filter = text, parseQuery(text, m.matchMode)
 	p.rebuildRows()
 }
 

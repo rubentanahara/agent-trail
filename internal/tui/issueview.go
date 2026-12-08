@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	issueHint     = "↑↓ move  [ ] tab  enter detail/PR  P project  o open  R refresh  / filter  z zoom  ? keys  i back"
+	issueHint     = "↑↓ move  [ ] tab  enter detail/PR  P project  o open  R refresh  / filter  Y copy  ctrl+l comment  z zoom  { } screens  ? keys  i back"
 	noIssues      = "No issues"
 	issueFieldPad = 11
 )
@@ -64,7 +64,7 @@ func (m model) issueListTitle() string {
 
 func (m model) issueHeader() string {
 	s := m.issues
-	header := titleStyle.Render("Issues")
+	header := m.tabBar()
 	if s.repo.FullName != "" {
 		header += faintStyle.Render(" · " + s.repo.FullName)
 	}

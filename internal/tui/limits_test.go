@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func withClaudeLimits(m model, five float64) model {
 func TestTotalsShowClaudeUsageWindows(t *testing.T) {
 	m := withClaudeLimits(sized(newModel(nil, sampleBatch(), Context{}), 160, 30), 50)
 	screen := ansi.Strip(m.render())
-	if !strings.Contains(screen, "Claude    5h 50% · resets ") {
+	if !regexp.MustCompile(`Claude\s+5h 50% · resets `).MatchString(screen) {
 		t.Fatalf("totals lack the Claude row:\n%s", screen)
 	}
 	text := ansi.Strip(m.claudeLimitsText())
@@ -55,7 +56,7 @@ func TestClaudeSessionLimitsLineStartsWithUsage(t *testing.T) {
 	m := withClaudeLimits(sized(newModel(nil, sampleBatch(), Context{}), 160, 30), 50)
 	m = press(m, "1")
 	m.selectSession(m.rowOf("claude:a"))
-	if screen := ansi.Strip(m.render()); !strings.Contains(screen, "Limits    5h 50%") {
+	if screen := ansi.Strip(m.render()); !regexp.MustCompile(`Limits\s+5h 50%`).MatchString(screen) {
 		t.Fatalf("limits line lacks usage:\n%s", screen)
 	}
 }

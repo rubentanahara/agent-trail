@@ -100,12 +100,12 @@ func (m *model) absorbLog(msg prLogMsg) {
 		log.message = logNoFailedText
 	default:
 		log.lines, log.truncated = msg.lines, msg.truncated
-		log.search(log.text)
+		log.search(log.text, m.matchMode)
 	}
 }
 
-func (l *prLog) search(text string) {
-	l.text, l.query, l.matches, l.current = text, parseQuery(text), nil, 0
+func (l *prLog) search(text string, mode matchMode) {
+	l.text, l.query, l.matches, l.current = text, parseQuery(text, mode), nil, 0
 	if text == "" {
 		return
 	}
@@ -144,6 +144,8 @@ func (m *model) logKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "esc":
 		m.pr.log = nil
 		m.pr.logSlot.invalidate()
+	case copyKeyScreen:
+		return m.copyPRLog(), false
 	case "a":
 		log.failedOnly = !log.failedOnly
 		return m.fetchLog(), false
@@ -184,6 +186,9 @@ func scrolledTop(top int, key string, total, rows int) int {
 func (m *model) logSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	log := m.pr.log
 	switch msg.String() {
+	case "ctrl+t":
+		m.toggleMatchMode()
+		return nil
 	case "enter":
 		log.searching = false
 		m.search.Blur()
@@ -195,7 +200,7 @@ func (m *model) logSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	m.search, cmd = m.search.Update(msg)
-	log.search(m.search.Value())
+	log.search(m.search.Value(), m.matchMode)
 	return cmd
 }
 
