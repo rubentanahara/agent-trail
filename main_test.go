@@ -32,3 +32,17 @@ func TestNotifyIsOnUnlessTurnedOff(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatIsOnUnlessTurnedOff(t *testing.T) {
+	cases := map[string]bool{"": true, "--format=false": false, "--format=true": true}
+	for arg, want := range cases {
+		var args []string
+		if arg != "" {
+			args = []string{arg}
+		}
+		opts, err := parseOptions(args, io.Discard)
+		if err != nil || opts.format != want {
+			t.Errorf("%q: format = %v, err = %v, want %v", arg, opts.format, err, want)
+		}
+	}
+}

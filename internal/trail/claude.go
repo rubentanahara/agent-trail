@@ -335,7 +335,8 @@ func claudeBlockEvent(agent string, speaker Kind, block claudeBlock) (Event, boo
 	case "thinking":
 		return Event{Agent: agent, Kind: KindThinking, Text: cmp.Or(block.Thinking, HiddenThinking)}, true
 	case "tool_use":
-		return Event{Agent: agent, Kind: KindTool, Text: block.Name + " " + argumentsText(block.Input), Files: pathArguments(block.Input)}, true
+		text, code := toolText(block.Name, block.Input)
+		return Event{Agent: agent, Kind: KindTool, Text: text, code: code, Files: pathArguments(block.Input)}, true
 	case "tool_result":
 		text := rawText(block.Content)
 		if len(block.Content) > 0 && block.Content[0] == '[' {

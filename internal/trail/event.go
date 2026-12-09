@@ -50,6 +50,7 @@ type Event struct {
 	Source  Source
 
 	patches []FilePatch
+	code    []CodeSpan
 }
 
 type Source struct {

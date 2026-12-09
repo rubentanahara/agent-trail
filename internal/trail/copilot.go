@@ -171,14 +171,15 @@ func copilotUsageUpdate(usage *copilotUsage, session *Session) {
 }
 
 func copilotEvents(eventType string, data copilotData) []Event {
+	if eventType == "tool.execution_start" {
+		text, code := toolText(data.ToolName, data.Arguments)
+		return []Event{{Kind: KindTool, Text: text, code: code, Files: pathArguments(data.Arguments)}}
+	}
 	kind, text := copilotKindAndText(eventType, data)
 	if text == "" {
 		return nil
 	}
 	event := Event{Kind: kind, Text: text}
-	if eventType == "tool.execution_start" {
-		event.Files = pathArguments(data.Arguments)
-	}
 	if eventType == "tool.execution_complete" {
 		event.patches = copilotPatches(data)
 	}
@@ -195,8 +196,6 @@ func copilotKindAndText(eventType string, data copilotData) (Kind, string) {
 		return KindUser, rawText(data.Content)
 	case "assistant.message":
 		return KindAssistant, rawText(data.Content)
-	case "tool.execution_start":
-		return KindTool, data.ToolName + " " + argumentsText(data.Arguments)
 	case "tool.execution_complete":
 		return KindResult, copilotResultText(data)
 	case "permission.requested":

@@ -63,6 +63,7 @@ var helpSections = []helpSection{
 	{"Detail pane", []keyHelp{
 		{"up down, pgup pgdown", "scroll"},
 		{"r", "readable text or the raw JSON record"},
+		{"F", "formatted code or the original"},
 		{"enter", "back to the events"},
 	}},
 	{"Stats screen", []keyHelp{

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -118,24 +119,81 @@ func pathArguments(raw json.RawMessage) []string {
 	return paths
 }
 
-func argumentsText(raw json.RawMessage) string {
+type codeRule struct {
+	lang      string
+	wholeFile bool
+}
+
+var codeRules = map[string]codeRule{
+	"content":    {wholeFile: true},
+	"file_text":  {wholeFile: true},
+	"old_string": {},
+	"new_string": {},
+	"old_str":    {},
+	"new_str":    {},
+	"code":       {},
+	"command":    {lang: "bash"},
+	"patch":      {lang: "diff"},
+}
+
+func toolText(name string, raw json.RawMessage) (string, []CodeSpan) {
+	prefix := name + " "
+	body, spans := argumentsWithSpans(raw)
+	for i := range spans {
+		spans[i].Start += len(prefix)
+		spans[i].End += len(prefix)
+	}
+	return prefix + body, spans
+}
+
+func argumentsWithSpans(raw json.RawMessage) (string, []CodeSpan) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
-		return rawText(raw)
+		return rawText(raw), nil
 	}
-	var lines []string
+	var path string
+	if paths := pathArguments(raw); len(paths) > 0 {
+		path = paths[0]
+	}
+	var out strings.Builder
+	var spans []CodeSpan
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
-			return rawText(raw)
+			return rawText(raw), nil
 		}
 		var value json.RawMessage
 		if decoder.Decode(&value) != nil {
-			return rawText(raw)
+			return rawText(raw), nil
 		}
-		lines = append(lines, fmt.Sprintf("%v: %s", key, rawText(value)))
+		if out.Len() > 0 {
+			out.WriteByte('\n')
+		}
+		fmt.Fprintf(&out, "%v: ", key)
+		text := rawText(value)
+		name, _ := key.(string)
+		if span, ok := codeSpanOf(name, value, text, path); ok {
+			span.Start, span.End = out.Len(), out.Len()+len(text)
+			spans = append(spans, span)
+		}
+		out.WriteString(text)
 	}
-	return strings.Join(lines, "\n")
+	return out.String(), spans
+}
+
+func codeSpanOf(key string, value json.RawMessage, text, path string) (CodeSpan, bool) {
+	rule, known := codeRules[key]
+	if !known || text == "" || len(value) == 0 || value[0] != '"' {
+		return CodeSpan{}, false
+	}
+	if rule.lang != "" {
+		return CodeSpan{Lang: rule.lang, WholeFile: rule.wholeFile}, true
+	}
+	lang := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+	if lang == "" {
+		return CodeSpan{}, false
+	}
+	return CodeSpan{Lang: lang, Path: path, WholeFile: rule.wholeFile}, true
 }
 
 type textBlock struct {

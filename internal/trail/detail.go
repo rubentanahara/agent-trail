@@ -10,9 +10,16 @@ import (
 	"time"
 )
 
+type CodeSpan struct {
+	Start, End int
+	Lang, Path string
+	WholeFile  bool
+}
+
 type Detail struct {
-	Text string
-	Raw  string
+	Text  string
+	Raw   string
+	Spans []CodeSpan
 }
 
 func LoadDetail(event Event) (Detail, error) {
@@ -25,16 +32,17 @@ func LoadDetail(event Event) (Detail, error) {
 		detail.Text = usageDetail(*event.Usage)
 		return detail, nil
 	}
-	detail.Text = fullText(event, line)
+	detail.Text, detail.Spans = fullText(event, line)
 	return detail, nil
 }
 
-func fullText(event Event, line []byte) string {
+func fullText(event Event, line []byte) (string, []CodeSpan) {
 	events, err := newParsers[event.CLI](event.Source.Path).parse(line, &Session{})
 	if err != nil || event.Source.Index >= len(events) {
-		return event.Summary
+		return event.Summary, nil
 	}
-	return events[event.Source.Index].Text
+	parsed := events[event.Source.Index]
+	return parsed.Text, parsed.code
 }
 
 func readLineAt(path string, offset int64) ([]byte, error) {

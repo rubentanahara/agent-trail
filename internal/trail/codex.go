@@ -17,6 +17,7 @@ const (
 	maxIndexLine        = 1 << 20
 	codexUserThread     = "user"
 	codexExecSource     = "exec"
+	codexExecPrefix     = "exec "
 	percentScale        = 100
 	codexRolloutPattern = "rollout-*.jsonl"
 )
@@ -268,8 +269,9 @@ func codexItemEvents(raw json.RawMessage) []Event {
 	case "AgentMessage":
 		return []Event{{Kind: KindAssistant, Text: joinedText(item.Content)}}
 	case "CommandExecution":
+		command := codexCommand(item.Command)
 		return []Event{
-			{Kind: KindTool, Text: "exec " + codexCommand(item.Command)},
+			{Kind: KindTool, Text: codexExecPrefix + command, code: bashSpans(len(codexExecPrefix), command)},
 			{Kind: KindResult, Text: codexCommandStatus(item) + item.AggregatedOutput},
 		}
 	case "FileChange":
@@ -280,6 +282,13 @@ func codexItemEvents(raw json.RawMessage) []Event {
 		kind = "item"
 	}
 	return []Event{{Kind: kind, Text: compactJSON(raw)}}
+}
+
+func bashSpans(start int, command string) []CodeSpan {
+	if command == "" {
+		return nil
+	}
+	return []CodeSpan{{Start: start, End: start + len(command), Lang: "bash"}}
 }
 
 func codexCommand(raw json.RawMessage) string {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"path/filepath"
@@ -516,7 +517,7 @@ func (m model) detailTitle() string {
 	if m.raw {
 		title = "Detail · raw JSON (r: text)"
 	}
-	return title + filterBadge(m.filterText[detailPane], "matching lines")
+	return title + m.formatBadge() + filterBadge(m.filterText[detailPane], "matching lines")
 }
 
 func filterBadge(text, what string) string {
@@ -551,7 +552,17 @@ func (m model) detailContent() string {
 	if session, ok := m.sessions[event.Session]; ok {
 		header += "\n" + faintStyle.Render("session "+sessionLabel(session)+" ("+session.ID+")")
 	}
-	return header + "\n\n" + m.matchingLines(m.detailData.Text)
+	text := cmp.Or(m.detailStyled, m.detailData.Text)
+	if m.analysis.formatted() && !m.showOriginal {
+		text = m.analysis.styled
+	}
+	for _, hint := range m.analysis.hints {
+		header += "\n" + faintStyle.Render(hint)
+	}
+	if section := m.lintSection(); section != "" {
+		text += "\n\n" + section
+	}
+	return header + "\n\n" + m.matchingLines(text)
 }
 
 func (m model) matchingLines(text string) string {
@@ -615,11 +626,22 @@ func (m model) paneHints() []string {
 	case eventsPane:
 		return []string{"↑↓ move", "enter detail", "s event's session", "y summary", "d files", "a all", "n " + shownOrHidden(!m.hideNoise) + " noise", "u usage", "S session", "f follow", "C copy line", "ctrl+y copy all", "/ filter"}
 	}
-	return []string{"↑↓ scroll", "r " + rawOrText(m.raw), "C copy", "/ filter lines", "esc back"}
+	hints := []string{"↑↓ scroll", "r " + rawOrText(m.raw)}
+	if m.analysis.formatted() && !m.raw {
+		hints = append(hints, "F "+formattedOrOriginal(m.showOriginal))
+	}
+	return append(hints, "C copy", "/ filter lines", "esc back")
 }
 
 func (m model) globalHints() []string {
 	return []string{"tab panes", "! @ # $ hide", "{ } screens", "z " + zoomAction(m.zoomed), "w waiting", "t stats", "q quit"}
+}
+
+func formattedOrOriginal(showOriginal bool) string {
+	if showOriginal {
+		return "formatted"
+	}
+	return "original"
 }
 
 func rawOrText(raw bool) string {

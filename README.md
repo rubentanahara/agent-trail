@@ -71,6 +71,7 @@ agent-trail --prices     # the price used for every model in the history
 agent-trail --offline    # do not download the price list
 agent-trail --icons=false   # no Nerd Font icons
 agent-trail --notify=false  # no bell or desktop notification when a session needs you
+agent-trail --format=false  # show code in the detail pane as logged, no formatters or linters
 agent-trail --version
 ```
 
@@ -94,6 +95,7 @@ Sessions, events and the info box carry small icons for each CLI, agents, git br
 | `n` | Show or hide noise: Claude Code attachment and system rows, and empty thinking rows. Hidden at start |
 | `u` | Show or hide token-usage rows |
 | `r` | Detail pane: readable text or the raw JSON record, indented and coloured |
+| `F` | Detail pane: formatted code or the original, when a formatter changed it |
 | `f` | Turn auto-scroll to the newest event on or off |
 | `z` | Zoom the focused pane to the whole screen, or restore the layout. While zoomed, `1` `2` `3` and `tab` switch which pane fills the screen |
 | `o` | Sessions pane: show only running sessions, or all again. Codex sessions never show as running (see State) |
@@ -226,6 +228,8 @@ Every write asks for `y` or opens your editor first, is never retried, and runs 
 | `◐` | Running and waiting for you: Claude Code is `idle` at its prompt | Same marker as `●`, with `status` `idle`. Shown as `waiting for you`; `/waiting` finds it. Codex and Copilot have no such marker |
 | `○` | Closed, including sessions ended with `ctrl+c` | The marker above is gone or its process is dead |
 | `◌` | Not recorded | Codex keeps no per-session marker on disk. `working` is shown while one of its turns is open |
+
+The detail pane colours code by language: fenced blocks in messages, and the code in tool calls by file extension. It also formats fenced blocks and whole files an agent wrote, with the formatters found on `PATH` (`gofmt`, `rustfmt`, `csharpier`, `prettier`, `black`, `shfmt`, `taplo`, `sqlfmt`; JSON is built in), and lints whole files with `shellcheck`, `eslint`, `ruff`, `yamllint` or `markdownlint`. A missing tool shows one faint hint and the code stays as logged. Nothing is written to your files or logs. Formatters run in the session's folder, so they read its config; `--format=false` turns this off.
 
 When a top-level session starts waiting for you while agent-trail runs (Claude Code goes `idle`, or a Codex or Copilot turn ends), the footer says so, the terminal bell rings and a desktop notification is sent (OSC 9; inside tmux it goes through `allow-passthrough`). Several at once give one alert. Sessions started by a program are skipped while hidden. `--notify=false` keeps the footer notice and turns off the bell and the desktop notification.
 

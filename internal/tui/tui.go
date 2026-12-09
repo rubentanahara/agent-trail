@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/rubentanahara/agent-trail/internal/format"
 	"github.com/rubentanahara/agent-trail/internal/limits"
 	"github.com/rubentanahara/agent-trail/internal/savings"
 	"github.com/rubentanahara/agent-trail/internal/trail"
@@ -45,6 +46,7 @@ type detailMsg struct {
 	index  int
 	source trail.Source
 	detail trail.Detail
+	styled string
 	err    error
 }
 
@@ -68,6 +70,7 @@ type Context struct {
 	StatsSince   time.Time
 	Icons        bool
 	Notify       bool
+	Format       bool
 }
 
 type model struct {
@@ -114,6 +117,10 @@ type model struct {
 	detailRequested int
 	detailShown     int
 	detailData      trail.Detail
+	detailStyled    string
+	engine          *format.Engine
+	analysis        analysis
+	showOriginal    bool
 	detailErr       error
 	raw             bool
 
@@ -163,6 +170,10 @@ func newModel(follower *trail.Trail, history trail.Batch, context Context) model
 	search.Placeholder = "words must all match · 'exact · !exclude · ctrl+t fuzzy/contains · esc clears"
 	detail := viewport.New()
 	detail.SoftWrap = true
+	var engine *format.Engine
+	if context.Format {
+		engine = format.New()
+	}
 	m := model{
 		follower:        follower,
 		context:         context,
@@ -177,6 +188,7 @@ func newModel(follower *trail.Trail, history trail.Batch, context Context) model
 		clipboard:       pbcopy,
 		search:          search,
 		detail:          detail,
+		engine:          engine,
 		summary:         summaryState{rendered: &markdownCache{}},
 		pr:              newPRScreen(context.Repo),
 		issues:          newIssueScreen(context.Repo),
@@ -204,7 +216,7 @@ func (m model) poll() tea.Cmd {
 func loadDetail(index int, event trail.Event) tea.Cmd {
 	return func() tea.Msg {
 		detail, err := trail.LoadDetail(event)
-		return detailMsg{index: index, source: event.Source, detail: detail, err: err}
+		return detailMsg{index: index, source: event.Source, detail: detail, styled: styleDetail(event, detail), err: err}
 	}
 }
 
@@ -215,7 +227,7 @@ func (m *model) requestDetail() tea.Cmd {
 	}
 	m.detailRequested = index
 	if index == noEvent {
-		m.detailData, m.detailShown = trail.Detail{}, noEvent
+		m.detailData, m.detailStyled, m.analysis, m.detailShown = trail.Detail{}, "", analysis{}, noEvent
 		m.refreshDetail()
 		return nil
 	}
@@ -262,8 +274,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishSummary(msg)
 	case detailMsg:
 		if m.detailStillWanted(msg) {
-			m.detailData, m.detailErr, m.detailShown = msg.detail, msg.err, msg.index
+			m.detailData, m.detailStyled, m.detailErr, m.detailShown = msg.detail, msg.styled, msg.err, msg.index
+			m.analysis = analysis{}
 			m.showDetailFromTop()
+			if msg.err == nil {
+				cmds = append(cmds, m.analyzeShown(msg.index))
+			}
+		}
+	case analysisMsg:
+		if m.analysisStillWanted(msg) {
+			m.analysis = msg.analysis
+			m.refreshDetail()
 		}
 	case tea.MouseWheelMsg:
 		m.wheel(msg.Mouse())
@@ -589,6 +610,9 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.hideSession = !m.hideSession
 	case "r":
 		m.raw = !m.raw
+		m.showDetailFromTop()
+	case "F":
+		m.showOriginal = !m.showOriginal
 		m.showDetailFromTop()
 	case "f":
 		m.toggleFollow()
@@ -950,7 +974,7 @@ func (m *model) dropEvents(drop func(session string) bool) {
 		kept++
 	}
 	m.events, m.haystack = m.events[:kept], m.haystack[:kept]
-	m.detailRequested, m.detailShown, m.detailData = noEvent, noEvent, trail.Detail{}
+	m.detailRequested, m.detailShown, m.detailData, m.detailStyled, m.analysis = noEvent, noEvent, trail.Detail{}, "", analysis{}
 	m.refilterAround(selected)
 	m.refreshDetail()
 }
