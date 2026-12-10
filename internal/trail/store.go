@@ -3,6 +3,7 @@ package trail
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -352,8 +353,8 @@ func (t *Trail) parseLine(line []byte, file *transcript, session *Session, at So
 	for i := range events {
 		events[i].Session = session.Key
 		events[i].Source = Source{Path: at.Path, Offset: at.Offset, Index: i}
-		events[i].Summary = Clip(t.commandSummary(events[i].Text, session.Cwd))
-		events[i].Text = ""
+		events[i].Summary = Clip(cmp.Or(events[i].label, t.commandSummary(events[i].Text, session.Cwd)))
+		events[i].Text, events[i].label = "", ""
 		events[i].Changes, events[i].patches = countChanges(events[i].patches), nil
 		events[i].code = nil
 		session.touch(events[i].Time)

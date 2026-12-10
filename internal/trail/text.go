@@ -146,6 +146,16 @@ func toolText(name string, raw json.RawMessage) (string, []CodeSpan) {
 	return prefix + body, spans
 }
 
+func toolLabel(name string, raw json.RawMessage) string {
+	var arguments struct {
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(raw, &arguments) != nil || arguments.Description == "" {
+		return ""
+	}
+	return name + " " + arguments.Description
+}
+
 func argumentsWithSpans(raw json.RawMessage) (string, []CodeSpan) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {

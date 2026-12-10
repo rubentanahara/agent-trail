@@ -128,3 +128,27 @@ func TestStoreEventsDoNotKeepTheirSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestToolWithADescriptionIsSummarizedByIt(t *testing.T) {
+	assertToolSummary(t, `{"command":"ls -la","description":"list files"}`, "Bash list files")
+}
+
+func TestToolWithoutADescriptionIsSummarizedByItsArguments(t *testing.T) {
+	assertToolSummary(t, `{"command":"ls -la"}`, "Bash command: ls -la")
+}
+
+func assertToolSummary(t *testing.T, input, want string) {
+	t.Helper()
+	f := newFixture(t)
+	f.write(claudeDir+"a.jsonl", claudeToolUse("Bash", input))
+	for _, event := range New(f.home, testRepo, pricing.Table{}).Start(time.Time{}).Events {
+		if event.Kind != KindTool {
+			continue
+		}
+		if event.Summary != want {
+			t.Fatalf("summary = %q, want %q", event.Summary, want)
+		}
+		return
+	}
+	t.Fatal("no tool event")
+}

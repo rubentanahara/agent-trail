@@ -173,7 +173,7 @@ func copilotUsageUpdate(usage *copilotUsage, session *Session) {
 func copilotEvents(eventType string, data copilotData) []Event {
 	if eventType == "tool.execution_start" {
 		text, code := toolText(data.ToolName, data.Arguments)
-		return []Event{{Kind: KindTool, Text: text, code: code, Files: pathArguments(data.Arguments)}}
+		return []Event{{Kind: KindTool, Text: text, code: code, label: toolLabel(data.ToolName, data.Arguments), Files: pathArguments(data.Arguments)}}
 	}
 	kind, text := copilotKindAndText(eventType, data)
 	if text == "" {
