@@ -127,3 +127,18 @@ func TestStyledDetailIsShownAndStillFilteredByLine(t *testing.T) {
 		t.Fatalf("content = %q", content)
 	}
 }
+
+func TestNumberedCodeIsHighlightedBehindItsGutter(t *testing.T) {
+	for _, code := range []string{"10\tpackage main\n11\t\n12\tfunc main() {}", "    10→package main\n    11→\n    12→func main() {}"} {
+		styled := highlightCode(code, trail.CodeSpan{Lang: "go", Gutter: trail.GutterNumbered})
+		if ansi.Strip(styled) != code {
+			t.Fatalf("stripped = %q, want %q", ansi.Strip(styled), code)
+		}
+		if gutter := sgrBefore(styled, "10"); !strings.Contains(gutter, "245") {
+			t.Fatalf("gutter style = %q", gutter)
+		}
+		if keyword := sgrBefore(styled, "package"); !strings.Contains(keyword, "38;") || strings.Contains(keyword, "245") {
+			t.Fatalf("keyword style = %q in %q", keyword, styled)
+		}
+	}
+}

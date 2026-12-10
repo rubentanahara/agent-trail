@@ -35,6 +35,7 @@ type copilotRecord struct {
 type copilotData struct {
 	Content           json.RawMessage     `json:"content"`
 	ToolName          string              `json:"toolName"`
+	ToolCallID        string              `json:"toolCallId"`
 	Arguments         json.RawMessage     `json:"arguments"`
 	Success           bool                `json:"success"`
 	Result            json.RawMessage     `json:"result"`
@@ -85,10 +86,12 @@ type copilotCodeChanges struct {
 	LinesRemoved int `json:"linesRemoved"`
 }
 
-type copilotParser struct{}
+type copilotParser struct {
+	toolHints map[string]contentHint
+}
 
 func newCopilotParser(string) parser {
-	return copilotParser{}
+	return &copilotParser{toolHints: map[string]contentHint{}}
 }
 
 func copilotArtifacts(path string) []string {
@@ -99,7 +102,7 @@ func copilotSessionID(path string) string {
 	return filepath.Base(filepath.Dir(path))
 }
 
-func (copilotParser) parse(raw []byte, session *Session) ([]Event, error) {
+func (p *copilotParser) parse(raw []byte, session *Session) ([]Event, error) {
 	var record copilotRecord
 	if err := json.Unmarshal(raw, &record); err != nil {
 		return nil, err
@@ -119,6 +122,7 @@ func (copilotParser) parse(raw []byte, session *Session) ([]Event, error) {
 		return nil, nil
 	}
 	events := copilotEvents(record.Type, data)
+	p.attachHint(record.Type, data, events)
 	for i := range events {
 		events[i].Time, events[i].CLI = at, Copilot
 	}
@@ -167,6 +171,20 @@ func copilotUsageUpdate(usage *copilotUsage, session *Session) {
 	if usage.MaxPromptTokens > 0 {
 		session.ContextPercent = percentScale * float64(usage.InputTokens) / float64(usage.MaxPromptTokens)
 		session.HasContext = true
+	}
+}
+
+func (p *copilotParser) attachHint(eventType string, data copilotData, events []Event) {
+	switch eventType {
+	case "tool.execution_start":
+		if hint := toolHint(data.ToolName, data.Arguments); hint.known() {
+			p.toolHints[data.ToolCallID] = hint
+		}
+	case "tool.execution_complete":
+		for i := range events {
+			events[i].hint = p.toolHints[data.ToolCallID]
+		}
+		delete(p.toolHints, data.ToolCallID)
 	}
 }
 

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -54,7 +55,43 @@ func styleSpans(text string, spans []trail.CodeSpan) string {
 	return out.String()
 }
 
+var gutterPatterns = map[trail.Gutter]*regexp.Regexp{
+	trail.GutterNumbered: regexp.MustCompile(`^\s*\d+(?:\t|→)`),
+	trail.GutterGrep:     regexp.MustCompile(`^(?:[^\s:]+:)?\d+[:-]`),
+}
+
+var gutterStyle = faintStyle.TabWidth(lipgloss.NoTabConversion)
+
 func highlightCode(code string, span trail.CodeSpan) string {
+	if pattern, ok := gutterPatterns[span.Gutter]; ok {
+		return highlightBehindGutter(code, span, pattern)
+	}
+	return highlightTokens(code, span)
+}
+
+func highlightBehindGutter(code string, span trail.CodeSpan, pattern *regexp.Regexp) string {
+	lines := strings.Split(code, "\n")
+	gutters := make([]string, len(lines))
+	bodies := make([]string, len(lines))
+	for i, line := range lines {
+		cut := len(pattern.FindString(line))
+		gutters[i], bodies[i] = line[:cut], line[cut:]
+	}
+	painted := strings.Split(highlightTokens(strings.Join(bodies, "\n"), span), "\n")
+	if len(painted) != len(lines) {
+		return code
+	}
+	for i, gutter := range gutters {
+		if gutter != "" {
+			lines[i] = gutterStyle.Render(gutter) + painted[i]
+		} else {
+			lines[i] = painted[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func highlightTokens(code string, span trail.CodeSpan) string {
 	lexer := lexerFor(span)
 	if lexer == nil || len(code) > maxHighlightBytes {
 		return code

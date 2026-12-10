@@ -14,6 +14,7 @@ type CodeSpan struct {
 	Start, End int
 	Lang, Path string
 	WholeFile  bool
+	Gutter     Gutter
 }
 
 type Detail struct {
@@ -42,6 +43,9 @@ func fullText(event Event, line []byte) (string, []CodeSpan) {
 		return event.Summary, nil
 	}
 	parsed := events[event.Source.Index]
+	if len(parsed.code) == 0 && event.Kind == KindResult {
+		return parsed.Text, resultSpans(event.hint, parsed.Text)
+	}
 	return parsed.Text, parsed.code
 }
 

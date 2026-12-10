@@ -106,6 +106,8 @@ type claudeBlock struct {
 	Input    json.RawMessage `json:"input"`
 	Content  json.RawMessage `json:"content"`
 	IsError  bool            `json:"is_error"`
+	ID       string          `json:"id"`
+	ToolUse  string          `json:"tool_use_id"`
 }
 
 type claudeParser struct {
@@ -114,6 +116,7 @@ type claudeParser struct {
 	finished     bool
 	metaPath     string
 	seenMessages map[string]bool
+	toolHints    map[string]contentHint
 }
 
 type claudeAgentMeta struct {
@@ -123,7 +126,7 @@ type claudeAgentMeta struct {
 }
 
 func newClaudeParser(path string) parser {
-	parser := &claudeParser{seenMessages: map[string]bool{}}
+	parser := &claudeParser{seenMessages: map[string]bool{}, toolHints: map[string]contentHint{}}
 	if !isClaudeSubagent(path) {
 		return parser
 	}
@@ -269,7 +272,7 @@ func (p *claudeParser) events(entry claudeEntry) []Event {
 	case "attachment":
 		return claudeAttachmentEvents(agent, entry.Attachment)
 	case "user", "assistant":
-		return claudeMessageEvents(agent, entry)
+		return p.messageEvents(agent, entry)
 	}
 	return nil
 }
@@ -298,7 +301,7 @@ func claudeTypedByHuman(entry claudeEntry, content string, isString bool) bool {
 	return strings.HasPrefix(content, claudeCommandPrefix) || strings.HasPrefix(content, claudeBashPrefix)
 }
 
-func claudeMessageEvents(agent string, entry claudeEntry) []Event {
+func (p *claudeParser) messageEvents(agent string, entry claudeEntry) []Event {
 	if entry.Message == nil {
 		return nil
 	}
@@ -321,11 +324,26 @@ func claudeMessageEvents(agent string, entry claudeEntry) []Event {
 	events := make([]Event, 0, len(blocks))
 	for _, block := range blocks {
 		if event, ok := claudeBlockEvent(agent, speaker, block); ok {
+			event.hint = p.resultHint(block)
 			events = append(events, event)
 		}
 	}
 	attachClaudePatches(events, entry.ToolUseResult)
 	return events
+}
+
+func (p *claudeParser) resultHint(block claudeBlock) contentHint {
+	switch block.Type {
+	case "tool_use":
+		if hint := toolHint(block.Name, block.Input); hint.known() {
+			p.toolHints[block.ID] = hint
+		}
+	case "tool_result":
+		hint := p.toolHints[block.ToolUse]
+		delete(p.toolHints, block.ToolUse)
+		return hint
+	}
+	return contentHint{}
 }
 
 func claudeBlockEvent(agent string, speaker Kind, block claudeBlock) (Event, bool) {

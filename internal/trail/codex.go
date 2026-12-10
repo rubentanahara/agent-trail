@@ -272,7 +272,7 @@ func codexItemEvents(raw json.RawMessage) []Event {
 		command := codexCommand(item.Command)
 		return []Event{
 			{Kind: KindTool, Text: codexExecPrefix + command, code: bashSpans(len(codexExecPrefix), command)},
-			{Kind: KindResult, Text: codexCommandStatus(item) + item.AggregatedOutput},
+			{Kind: KindResult, Text: codexCommandStatus(item) + item.AggregatedOutput, hint: commandHint(command)},
 		}
 	case "FileChange":
 		return []Event{{Kind: KindEdit, Text: codexChanges(item.Changes), Files: slices.Collect(maps.Keys(item.Changes)), patches: codexPatches(item.Changes)}}

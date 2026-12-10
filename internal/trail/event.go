@@ -52,6 +52,7 @@ type Event struct {
 	patches []FilePatch
 	code    []CodeSpan
 	label   string
+	hint    contentHint
 }
 
 type Source struct {
